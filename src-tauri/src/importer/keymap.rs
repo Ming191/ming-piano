@@ -120,6 +120,54 @@ const FULL_OVERFLOW: &[u32] = &[
     0xB7, 0x46, 0xC5,
 ];
 
+fn is_black(midi: u8) -> bool {
+    matches!(midi % 12, 1 | 3 | 6 | 8 | 10)
+}
+
+/// Find the smallest transposition in -6..=6 that minimizes black-key notes
+/// (e.g. Db major with 5 flats -> -1 semitone to C major with 0 black keys).
+fn best_transpose_to_white(notes: &[RawNote]) -> i32 {
+    if notes.is_empty() {
+        return 0;
+    }
+    let current_blacks = notes.iter().filter(|n| is_black(n.midi)).count();
+    // Only auto-normalize when the song has heavy accidentals (> 25% black keys)
+    if current_blacks * 4 <= notes.len() {
+        return 0;
+    }
+    let mut best_t = 0;
+    let mut best_score = (current_blacks, 0_i32);
+    for t in -6..=6 {
+        let blacks = notes
+            .iter()
+            .filter(|n| is_black((n.midi as i32 + t).clamp(21, 108) as u8))
+            .count();
+        let score = (blacks, t.abs());
+        if score < best_score {
+            best_score = score;
+            best_t = t;
+        }
+    }
+    best_t
+}
+
+fn fold_to_playable_range(midi: u8, hand: u8, layout: LayoutMode) -> u8 {
+    let mut m = midi as i32;
+    let (min_m, max_m) = match (layout, hand) {
+        (LayoutMode::Tkl, 0) => (55, 88), // G3..E6
+        (LayoutMode::Tkl, _) => (36, 83), // C2..B5
+        (LayoutMode::Full, 0) => (48, 93),
+        (LayoutMode::Full, _) => (36, 91),
+    };
+    while m > max_m {
+        m -= 12;
+    }
+    while m < min_m {
+        m += 12;
+    }
+    m.clamp(21, 108) as u8
+}
+
 pub fn build_song_variant(raw: &RawScore, slug: &str, layout: LayoutMode, mode: PlayMode) -> SongData {
     let mut notes: Vec<RawNote> = match mode {
         PlayMode::Full => raw.notes.clone(),
@@ -128,6 +176,11 @@ pub fn build_song_variant(raw: &RawScore, slug: &str, layout: LayoutMode, mode: 
             if lh.len() >= 8 { lh } else { raw.notes.clone() }
         }
     };
+    let shift = best_transpose_to_white(&notes);
+    for n in &mut notes {
+        let shifted = (n.midi as i32 + shift).clamp(21, 108) as u8;
+        n.midi = fold_to_playable_range(shifted, n.hand, layout);
+    }
     notes.sort_by(|a, b| {
         a.t_on
             .partial_cmp(&b.t_on)
@@ -153,6 +206,9 @@ pub fn build_song_variant(raw: &RawScore, slug: &str, layout: LayoutMode, mode: 
         rh_midi_to_sc.entry(m).or_insert(sc);
     }
 
+    let used_midis_rh: HashSet<u8> = notes.iter().filter(|n| n.hand == 0).map(|n| n.midi).collect();
+    let used_midis_lh: HashSet<u8> = notes.iter().filter(|n| n.hand == 1).map(|n| n.midi).collect();
+
     let overflow_pool: Vec<u32> = overflow
         .iter()
         .copied()
@@ -170,6 +226,29 @@ pub fn build_song_variant(raw: &RawScore, slug: &str, layout: LayoutMode, mode: 
         if has || !seen_pair.insert((n.hand, n.midi)) {
             continue;
         }
+
+        // 1. Prefer replacing an unused adjacent natural key (e.g. F4 -> F#4) to preserve key order
+        let mut assigned_sc = None;
+        if is_black(n.midi) {
+            let natural_below = n.midi - 1;
+            let (hand_map, hand_used) = if n.hand == 0 {
+                (&mut rh_midi_to_sc, &used_midis_rh)
+            } else {
+                (&mut lh_midi_to_sc, &used_midis_lh)
+            };
+            if !hand_used.contains(&natural_below) {
+                if let Some(sc) = hand_map.remove(&natural_below) {
+                    sc_to_midi.insert(sc, n.midi);
+                    hand_map.insert(n.midi, sc);
+                    assigned_sc = Some(sc);
+                }
+            }
+        }
+        if assigned_sc.is_some() {
+            continue;
+        }
+
+        // 2. Otherwise use overflow pool or share with the other hand
         let other = if n.hand == 0 {
             lh_midi_to_sc.get(&n.midi).copied()
         } else {

@@ -40,6 +40,16 @@ fn imports_saves_lyrics_and_deletes_in_sqlite() {
         assert!(!songs[0].notes.is_empty());
     }
 
+    let db_major_mid = Path::new(
+        r"C:\Users\nguye\.gemini\antigravity\brain\c532f6d3-1097-4838-9d6b-dcbd80c17f0c\.user_uploaded\media_1796847350361_714c4563.mid",
+    );
+    if db_major_mid.is_file() {
+        let (_, songs) =
+            import_score_file_to_db(db_major_mid, &mut conn).expect("Db major MIDI import failed");
+        let tkl_full = &songs[0];
+        assert!(tkl_full.notes.iter().all(|n| n.scancode != 0));
+    }
+
     drop(conn);
     let _ = std::fs::remove_file(&tmp_db);
 }
