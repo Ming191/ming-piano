@@ -82,6 +82,7 @@ export interface AutoMidiNote {
 }
 
 export interface EngineSnapshot {
+  seq: number;
   isPlaying: boolean;
   currentMs: number;
   totalDurationMs: number;

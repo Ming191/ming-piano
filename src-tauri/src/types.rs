@@ -168,6 +168,7 @@ pub struct AutoMidiNote {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineSnapshot {
+    pub seq: u64,
     pub is_playing: bool,
     pub current_ms: f64,
     pub total_duration_ms: f64,

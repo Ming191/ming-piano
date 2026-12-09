@@ -17,6 +17,7 @@ use playback::PlaybackController;
 use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -35,6 +36,7 @@ pub struct AppEngine {
     audio: AudioRouter,
     play_cv: Condvar,
     play_lock: Mutex<()>,
+    seq: AtomicU64,
 }
 
 impl AppEngine {
@@ -67,6 +69,7 @@ impl AppEngine {
             audio,
             play_cv: Condvar::new(),
             play_lock: Mutex::new(()),
+            seq: AtomicU64::new(0),
         });
 
         Self::spawn_playback_thread(Arc::clone(&engine));
@@ -125,34 +128,39 @@ impl AppEngine {
 
                     let snapshot_to_emit = {
                         let mut guard = engine.inner.lock().unwrap();
-                        let changed = {
-                            let EngineInner {
-                                ref settings,
-                                ref library,
-                                ref mut playback,
-                                ref input,
-                                ..
-                            } = *guard;
-
-                            playback.advance(
-                                dt_ms,
-                                settings.speed,
-                                settings.transpose,
-                                settings.always_sustain,
-                                input.space_sustain,
-                                library.active_song.as_ref(),
-                                &engine.audio,
-                            )
-                        };
-
-                        if changed || now.duration_since(last_emit) >= Duration::from_millis(16) {
-                            last_emit = now;
-                            guard
-                                .app
-                                .as_ref()
-                                .map(|a| (a.clone(), Self::build_snapshot(&guard, &engine.audio)))
-                        } else {
+                        if !guard.playback.is_playing {
                             None
+                        } else {
+                            let changed = {
+                                let EngineInner {
+                                    ref settings,
+                                    ref library,
+                                    ref mut playback,
+                                    ref input,
+                                    ..
+                                } = *guard;
+
+                                playback.advance(
+                                    dt_ms,
+                                    settings.speed,
+                                    settings.transpose,
+                                    settings.always_sustain,
+                                    input.space_sustain,
+                                    library.active_song.as_ref(),
+                                    &engine.audio,
+                                )
+                            };
+
+                            if changed || now.duration_since(last_emit) >= Duration::from_millis(16)
+                            {
+                                last_emit = now;
+                                guard
+                                    .app
+                                    .as_ref()
+                                    .map(|a| (a.clone(), engine.build_snapshot(&guard)))
+                            } else {
+                                None
+                            }
                         }
                     };
 
@@ -164,16 +172,17 @@ impl AppEngine {
             .ok();
     }
 
-    fn build_snapshot(guard: &EngineInner, audio: &AudioRouter) -> EngineSnapshot {
+    fn build_snapshot(&self, guard: &EngineInner) -> EngineSnapshot {
         EngineSnapshot {
+            seq: self.seq.fetch_add(1, Ordering::SeqCst) + 1,
             is_playing: guard.playback.is_playing,
             current_ms: guard.playback.current_ms,
             total_duration_ms: guard.playback.total_duration_ms,
             current_measure: guard.playback.current_measure(guard.library.active_song.as_ref()),
             sustain: guard.settings.always_sustain || guard.input.space_sustain,
-            audio_backend: audio.backend_label(),
-            soundfont_name: audio.soundfont_name(),
-            pianissimo_available: audio.pianissimo_available(),
+            audio_backend: self.audio.backend_label(),
+            soundfont_name: self.audio.soundfont_name(),
+            pianissimo_available: self.audio.pianissimo_available(),
             auto_codes: guard.playback.auto_codes(),
             auto_midis: guard.playback.auto_midis(),
             user_codes: guard.input.active_codes(),
@@ -181,10 +190,12 @@ impl AppEngine {
         }
     }
 
-    fn emit_snapshot(&self, guard: &EngineInner) {
+    fn emit_snapshot(&self, guard: &EngineInner) -> EngineSnapshot {
+        let snap = self.build_snapshot(guard);
         if let Some(ref app) = guard.app {
-            let _ = app.emit("engine-state", Self::build_snapshot(guard, &self.audio));
+            let _ = app.emit("engine-state", snap.clone());
         }
+        snap
     }
 
     fn emit_log(&self, guard: &EngineInner, level: &str, event: &str, detail: String) {
@@ -209,7 +220,7 @@ impl AppEngine {
             song: guard.library.active_song.clone(),
             custom_lyrics,
             midi_outputs: AudioRouter::list_midi_outputs(),
-            snapshot: Self::build_snapshot(&guard, &self.audio),
+            snapshot: self.build_snapshot(&guard),
         }
     }
 
@@ -421,9 +432,7 @@ impl AppEngine {
             .set_sustain(guard.settings.always_sustain || guard.input.space_sustain);
         self.audio.set_volume(guard.settings.volume);
         self.emit_log(&guard, "audio", "midiOut", format!("selected={}", id));
-        let snap = Self::build_snapshot(&guard, &self.audio);
-        self.emit_snapshot(&guard);
-        Ok(snap)
+        Ok(self.emit_snapshot(&guard))
     }
 
     pub fn load_soundfont(&self, path: Option<String>) -> Result<EngineSnapshot, String> {
@@ -450,9 +459,7 @@ impl AppEngine {
             "soundfont",
             path.unwrap_or_else(|| "builtin".to_string()),
         );
-        let snap = Self::build_snapshot(&guard, &self.audio);
-        self.emit_snapshot(&guard);
-        Ok(snap)
+        Ok(self.emit_snapshot(&guard))
     }
 
     pub fn play_toggle(&self) -> EngineSnapshot {
@@ -470,9 +477,7 @@ impl AppEngine {
             guard.playback.is_playing = true;
             self.play_cv.notify_all();
         }
-        let snap = Self::build_snapshot(&guard, &self.audio);
-        self.emit_snapshot(&guard);
-        snap
+        self.emit_snapshot(&guard)
     }
 
     pub fn stop_playback(&self) -> EngineSnapshot {
@@ -480,9 +485,7 @@ impl AppEngine {
         guard.playback.stop_and_release(&self.audio);
         guard.playback.current_ms = 0.0;
         guard.playback.next_idx = 0;
-        let snap = Self::build_snapshot(&guard, &self.audio);
-        self.emit_snapshot(&guard);
-        snap
+        self.emit_snapshot(&guard)
     }
 
     pub fn seek_ms(&self, ms: f64) -> EngineSnapshot {
@@ -493,9 +496,7 @@ impl AppEngine {
             ..
         } = *guard;
         playback.seek(ms, library.active_song.as_ref(), &self.audio);
-        let snap = Self::build_snapshot(&guard, &self.audio);
-        self.emit_snapshot(&guard);
-        snap
+        self.emit_snapshot(&guard)
     }
 
     pub fn pc_key_down(&self, raw_code: &str, source: &str) {

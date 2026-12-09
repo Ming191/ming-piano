@@ -55,7 +55,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="shrink-0">
-          <md-filled-button onClick={onTogglePlay} style={{ minWidth: '124px' }}>
+          <md-filled-button
+            onClick={(e: React.MouseEvent<HTMLElement>) => {
+              e.currentTarget.blur();
+              onTogglePlay();
+            }}
+            style={{ minWidth: '124px' }}
+          >
             {isPlaying ? <Pause slot="icon" className="w-4 h-4" /> : <Play slot="icon" className="w-4 h-4" />}
             <span>{isPlaying ? t.pause : t.play}</span>
           </md-filled-button>

@@ -45,6 +45,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const DEFAULT_SNAPSHOT: EngineSnapshot = {
+  seq: 0,
   isPlaying: false,
   currentMs: 0,
   totalDurationMs: 0,
@@ -68,6 +69,13 @@ export function App() {
   const [snapshot, setSnapshot] = useState<EngineSnapshot>(DEFAULT_SNAPSHOT);
   const [showDebug, setShowDebug] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const lastSeqRef = useRef(0);
+
+  const applySnapshot = useCallback((snap: EngineSnapshot) => {
+    if (snap.seq <= lastSeqRef.current) return;
+    lastSeqRef.current = snap.seq;
+    setSnapshot(snap);
+  }, []);
 
   // Interpolation clock ref so 60-144Hz Canvas Waterfall stays buttery smooth
   // between 60Hz Rust engine snapshots.
@@ -111,11 +119,11 @@ export function App() {
       setSong(boot.song);
       setCustomLyrics(boot.customLyrics);
       setMidiOutputs(boot.midiOutputs);
-      setSnapshot(boot.snapshot);
+      applySnapshot(boot.snapshot);
     });
 
     const unlistenState = engineClient.onState((snap) => {
-      if (active) setSnapshot(snap);
+      if (active) applySnapshot(snap);
     });
     const unlistenLog = engineClient.onLog((entry) => {
       debugLog.log(entry.level, entry.event, entry.detail);
@@ -147,20 +155,26 @@ export function App() {
     [],
   );
 
-  const handleSelectMidiOutput = useCallback((val: string) => {
-    if (val === '__refresh__') {
-      void engineClient.listMidiOutputs().then(setMidiOutputs);
-      return;
-    }
-    setSettings((prev) => ({ ...prev, selectedMidiId: val }));
-    void engineClient.selectMidiOutput(val).then(setSnapshot).catch(() => {});
-  }, []);
+  const handleSelectMidiOutput = useCallback(
+    (val: string) => {
+      if (val === '__refresh__') {
+        void engineClient.listMidiOutputs().then(setMidiOutputs);
+        return;
+      }
+      setSettings((prev) => ({ ...prev, selectedMidiId: val }));
+      void engineClient.selectMidiOutput(val).then(applySnapshot).catch(() => {});
+    },
+    [applySnapshot],
+  );
 
-  const handleLoadSoundfont = useCallback(async (path: string | null) => {
-    const snap = await engineClient.loadSoundfont(path);
-    setSnapshot(snap);
-    setSettings((prev) => ({ ...prev, soundfontPath: path }));
-  }, []);
+  const handleLoadSoundfont = useCallback(
+    async (path: string | null) => {
+      const snap = await engineClient.loadSoundfont(path);
+      applySnapshot(snap);
+      setSettings((prev) => ({ ...prev, soundfontPath: path }));
+    },
+    [applySnapshot],
+  );
 
   const handleImportSong = useCallback(() => {
     void engineClient
@@ -401,10 +415,10 @@ export function App() {
         {/* Fixed Bottom Transport Bar */}
         <PlayerBar
           isPlaying={snapshot.isPlaying}
-          onTogglePlay={() => void engineClient.playToggle()}
+          onTogglePlay={() => void engineClient.playToggle().then(applySnapshot)}
           currentMs={snapshot.currentMs}
           totalDurationMs={snapshot.totalDurationMs}
-          onSeek={(ms) => void engineClient.seekMs(ms)}
+          onSeek={(ms) => void engineClient.seekMs(ms).then(applySnapshot)}
           speed={settings.speed}
           onChangeSpeed={(speed) => patchSettings({ speed })}
           transpose={settings.transpose}
