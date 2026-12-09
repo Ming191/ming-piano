@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { Keyboard } from 'lucide-react';
-import { pianoEngine } from './audio/pianoEngine';
-import { midiOut, type MidiOutputInfo } from './audio/midiOut';
+import { engineClient } from './bridge/engineClient';
 import { DebugPanel } from './components/DebugPanel';
 import { HeaderBar } from './components/HeaderBar';
 import { LyricBanner } from './components/LyricBanner';
@@ -13,271 +12,304 @@ import { PianoWaterfall } from './components/PianoWaterfall';
 import { PlayerBar } from './components/PlayerBar';
 import { SettingsModal } from './components/SettingsModal';
 import { useKeyboardInput } from './hooks/useKeyboardInput';
-import { usePlayback } from './hooks/usePlayback';
+import { debugLog } from './utils/debugLog';
 import { formatKeyLabel } from './utils/keyFormat';
-import { loadSettings, saveSettings } from './utils/settingsStorage';
-import type { LayoutMode, PlayMode, SongCatalogItem, SongData } from './types';
+import type {
+  AppSettings,
+  EngineSnapshot,
+  LayoutMode,
+  MidiOutputInfo,
+  PlayMode,
+  SettingsPatch,
+  SongCatalogItem,
+  SongData,
+} from './types';
+
+const DEFAULT_SETTINGS: AppSettings = {
+  dark: false,
+  selectedSlug: 'camonnguoidathuccungtoi',
+  layout: 'tkl',
+  mode: 'full',
+  showNoteNames: false,
+  alwaysSustain: false,
+  showWaterfall: true,
+  showLyrics: true,
+  showGuide: true,
+  volume: 0.85,
+  speed: 1.0,
+  transpose: 0,
+  selectedMidiId: 'native',
+  soundfontPath: null,
+};
+
+const DEFAULT_SNAPSHOT: EngineSnapshot = {
+  isPlaying: false,
+  currentMs: 0,
+  totalDurationMs: 0,
+  currentMeasure: 1,
+  sustain: false,
+  audioBackend: 'builtin',
+  soundfontName: null,
+  pianissimoAvailable: false,
+  autoCodes: [],
+  autoMidis: [],
+  userCodes: [],
+  userMidis: [],
+};
 
 export function App() {
-  const [initial] = useState(() => loadSettings());
-
-  const [dark, setDark] = useState(initial.dark);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [catalog, setCatalog] = useState<SongCatalogItem[]>([]);
-  const [selectedSlug, setSelectedSlug] = useState(initial.selectedSlug);
-  const [layout, setLayout] = useState<LayoutMode>(initial.layout);
-  const [mode, setMode] = useState<PlayMode>(initial.mode);
   const [song, setSong] = useState<SongData | null>(null);
-
-  const [audioReady, setAudioReady] = useState(false);
   const [midiOutputs, setMidiOutputs] = useState<MidiOutputInfo[]>([]);
-  const [selectedMidiId, setSelectedMidiId] = useState<string>(initial.selectedMidiId);
-  const [volume, setVolume] = useState(initial.volume);
-  const [transpose, setTranspose] = useState(initial.transpose);
-  const [speed, setSpeed] = useState(initial.speed);
-  const [showNoteNames, setShowNoteNames] = useState(initial.showNoteNames);
-  const [alwaysSustain, setAlwaysSustain] = useState(initial.alwaysSustain);
-  const [showWaterfall, setShowWaterfall] = useState(initial.showWaterfall);
-  const [showLyrics, setShowLyrics] = useState(initial.showLyrics);
-  const [showGuide, setShowGuide] = useState(initial.showGuide);
+  const [snapshot, setSnapshot] = useState<EngineSnapshot>(DEFAULT_SNAPSHOT);
   const [showDebug, setShowDebug] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
+  // Interpolation clock ref so 60-144Hz Canvas Waterfall stays buttery smooth
+  // between 60Hz Rust engine snapshots.
+  const clockRef = useRef({
+    ms: 0,
+    perfNow: 0,
+    isPlaying: false,
+    speed: 1.0,
+    totalDurationMs: 0,
+  });
+
   useEffect(() => {
-    saveSettings({
-      dark,
-      selectedSlug,
-      layout,
-      mode,
-      showNoteNames,
-      alwaysSustain,
-      showWaterfall,
-      showLyrics,
-      showGuide,
-      volume,
-      speed,
-      transpose,
-      selectedMidiId,
+    clockRef.current = {
+      ms: snapshot.currentMs,
+      perfNow: performance.now(),
+      isPlaying: snapshot.isPlaying,
+      speed: settings.speed,
+      totalDurationMs: snapshot.totalDurationMs,
+    };
+  }, [snapshot.currentMs, snapshot.isPlaying, snapshot.totalDurationMs, settings.speed]);
+
+  const getPlaybackMs = useCallback(() => {
+    const c = clockRef.current;
+    if (!c.isPlaying) return c.ms;
+    const elapsed = (performance.now() - c.perfNow) * c.speed;
+    return Math.min(c.totalDurationMs, c.ms + Math.max(0, elapsed));
+  }, []);
+
+  useKeyboardInput();
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', settings.dark);
+  }, [settings.dark]);
+
+  useEffect(() => {
+    let active = true;
+    void engineClient.getBootstrap().then((boot) => {
+      if (!active) return;
+      setSettings(boot.settings);
+      setCatalog(boot.catalog);
+      setSong(boot.song);
+      setMidiOutputs(boot.midiOutputs);
+      setSnapshot(boot.snapshot);
     });
-  }, [
-    dark,
-    selectedSlug,
-    layout,
-    mode,
-    showNoteNames,
-    alwaysSustain,
-    showWaterfall,
-    showLyrics,
-    showGuide,
-    volume,
-    speed,
-    transpose,
-    selectedMidiId,
-  ]);
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-  }, [dark]);
-
-  useEffect(() => {
-    pianoEngine.setVolume(initial.volume);
-    void pianoEngine.ensureReady(setAudioReady);
-    void midiOut.refresh().then((outputs) => {
-      if (initial.selectedMidiId !== 'web' && outputs.some((o) => o.id === initial.selectedMidiId)) {
-        midiOut.selectOutput(initial.selectedMidiId);
-        midiOut.setSustain(initial.alwaysSustain);
-        midiOut.setVolume(initial.volume);
-      }
+    const unlistenState = engineClient.onState((snap) => {
+      if (active) setSnapshot(snap);
     });
-    const unsub = midiOut.subscribe(setMidiOutputs);
-    fetch('data/songs.json')
-      .then((r) => r.json())
-      .then((list: SongCatalogItem[]) => setCatalog(list))
-      .catch(() => {});
-    return unsub;
-  }, [initial]);
+    const unlistenLog = engineClient.onLog((entry) => {
+      debugLog.log(entry.level, entry.event, entry.detail);
+    });
 
-  const handleSelectMidiOutput = (val: string) => {
+    return () => {
+      active = false;
+      void unlistenState.then((u) => u());
+      void unlistenLog.then((u) => u());
+    };
+  }, []);
+
+  const patchSettings = useCallback((patch: SettingsPatch) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+    void engineClient.updateSettings(patch).then(setSettings);
+  }, []);
+
+  const handleSelectSong = useCallback(
+    (slug: string, layout: LayoutMode, mode: PlayMode) => {
+      setSettings((prev) => ({ ...prev, selectedSlug: slug, layout, mode }));
+      void engineClient.selectSong(slug, layout, mode).then(setSong).catch(() => {});
+    },
+    [],
+  );
+
+  const handleSelectMidiOutput = useCallback((val: string) => {
     if (val === '__refresh__') {
-      void midiOut.refresh();
+      void engineClient.listMidiOutputs().then(setMidiOutputs);
       return;
     }
-    setSelectedMidiId(val);
-    if (val === 'web') {
-      midiOut.selectOutput(null);
-    } else {
-      midiOut.selectOutput(val);
-      midiOut.setSustain(alwaysSustain);
-      midiOut.setVolume(volume);
-    }
-  };
+    setSettings((prev) => ({ ...prev, selectedMidiId: val }));
+    void engineClient.selectMidiOutput(val).then(setSnapshot).catch(() => {});
+  }, []);
 
-  const {
-    isPlaying,
-    currentMs,
-    totalDurationMs,
-    autoCodes,
-    autoMidis,
-    getPlaybackMs,
-    togglePlay,
-    stopPlayback,
-    jumpToMs,
-  } = usePlayback({ song, speed, transpose, autoSustain: alwaysSustain, onAudioReady: setAudioReady });
+  const handleLoadSoundfont = useCallback(async (path: string | null) => {
+    const snap = await engineClient.loadSoundfont(path);
+    setSnapshot(snap);
+    setSettings((prev) => ({ ...prev, soundfontPath: path }));
+  }, []);
 
-  const {
-    sustain,
-    userCodes,
-    userMidis,
-    handlePressPcKey,
-    handleReleasePcKey,
-    handleMouseNoteOn,
-    handleMouseNoteOff,
-  } = useKeyboardInput({ song, transpose, alwaysSustain, onAudioReady: setAudioReady });
-
-  useEffect(() => {
-    const file = `data/${selectedSlug}_${layout}_${mode}.json`;
-    stopPlayback();
-    fetch(file)
-      .then((r) => r.json())
-      .then((data: SongData) => setSong(data))
+  const handleImportSong = useCallback(() => {
+    void engineClient
+      .importSongDialog()
+      .then((res) => {
+        if (!res) return;
+        setCatalog(res.catalog);
+        setSong(res.song);
+        setSettings((prev) => ({ ...prev, selectedSlug: res.slug }));
+      })
       .catch(() => {});
-  }, [selectedSlug, layout, mode, stopPlayback]);
+  }, []);
 
   const combinedCodes = useMemo(() => {
-    const set = new Set(userCodes);
-    for (const c of autoCodes) set.add(c);
+    const set = new Set(snapshot.userCodes);
+    for (const c of snapshot.autoCodes) set.add(c);
     return set;
-  }, [userCodes, autoCodes]);
+  }, [snapshot.userCodes, snapshot.autoCodes]);
 
   const combinedMidis = useMemo(() => {
     const map = new Map<number, 'rh' | 'lh' | 'user'>();
-    for (const [m, hand] of autoMidis.entries()) map.set(m, hand);
-    for (const m of userMidis) map.set(m, 'user');
+    for (const { midi, hand } of snapshot.autoMidis) {
+      map.set(midi, hand === 0 ? 'rh' : 'lh');
+    }
+    for (const m of snapshot.userMidis) {
+      map.set(m, 'user');
+    }
     return map;
-  }, [autoMidis, userMidis]);
+  }, [snapshot.autoMidis, snapshot.userMidis]);
 
-  const { currentMeasure, upcomingCue } = useMemo(() => {
-    if (!song || song.notes.length === 0) return { currentMeasure: 1, upcomingCue: [] as string[] };
-    let m = song.notes[0].measure;
+  const upcomingCue = useMemo(() => {
+    if (!song || song.notes.length === 0) return [] as string[];
     const cues: string[] = [];
     for (const n of song.notes) {
-      if (n.tOn <= currentMs + 40) m = n.measure;
-      if (n.tOn >= currentMs && n.tOn <= currentMs + 900 && cues.length < 6) {
+      if (n.tOn >= snapshot.currentMs && n.tOn <= snapshot.currentMs + 900 && cues.length < 6) {
         cues.push(formatKeyLabel(n.keyLabel));
       }
     }
-    return { currentMeasure: m, upcomingCue: cues };
-  }, [song, currentMs]);
+    return cues;
+  }, [song, snapshot.currentMs]);
 
-  const currentChords = song?.measureChords[String(currentMeasure)] ?? [];
-  const currentLyric = song?.measureLyrics[String(currentMeasure)] ?? '';
+  const currentChords = song?.measureChords[String(snapshot.currentMeasure)] ?? [];
+  const currentLyric = song?.measureLyrics[String(snapshot.currentMeasure)] ?? '';
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen px-4 py-4 md:px-6 max-w-[1760px] mx-auto flex flex-col gap-4">
+      <div
+        className="h-screen w-screen overflow-hidden flex flex-col"
+        onContextMenu={(e) => {
+          const tag = (e.target as HTMLElement | null)?.tagName;
+          if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+            e.preventDefault();
+          }
+        }}
+      >
         <HeaderBar
-          audioReady={audioReady}
+          audioBackend={snapshot.audioBackend}
+          soundfontName={snapshot.soundfontName}
+          pianissimoAvailable={snapshot.pianissimoAvailable}
           midiOutputs={midiOutputs}
-          selectedMidiId={selectedMidiId}
+          selectedMidiId={settings.selectedMidiId}
           onSelectMidiOutput={handleSelectMidiOutput}
           catalog={catalog}
-          selectedSlug={selectedSlug}
-          onSelectSlug={setSelectedSlug}
+          selectedSlug={settings.selectedSlug}
+          onSelectSlug={(slug) => handleSelectSong(slug, settings.layout, settings.mode)}
+          onImportSong={handleImportSong}
+          showGuide={settings.showGuide}
+          onToggleGuide={() => patchSettings({ showGuide: !settings.showGuide })}
           onOpenSettings={() => setShowSettings(true)}
-          dark={dark}
-          onToggleDark={() => setDark((d) => !d)}
+          dark={settings.dark}
+          onToggleDark={() => patchSettings({ dark: !settings.dark })}
         />
 
         <SettingsModal
           open={showSettings}
           onClose={() => setShowSettings(false)}
-          layout={layout}
-          onChangeLayout={setLayout}
-          mode={mode}
-          onChangeMode={setMode}
-          showNoteNames={showNoteNames}
-          onToggleNoteNames={() => setShowNoteNames((v) => !v)}
-          alwaysSustain={alwaysSustain}
-          onToggleSustain={() => setAlwaysSustain((v) => !v)}
-          showWaterfall={showWaterfall}
-          onToggleWaterfall={() => setShowWaterfall((v) => !v)}
-          showLyrics={showLyrics}
-          onToggleLyrics={() => setShowLyrics((v) => !v)}
+          layout={settings.layout}
+          onChangeLayout={(layout) => handleSelectSong(settings.selectedSlug, layout, settings.mode)}
+          mode={settings.mode}
+          onChangeMode={(mode) => handleSelectSong(settings.selectedSlug, settings.layout, mode)}
+          showNoteNames={settings.showNoteNames}
+          onToggleNoteNames={() => patchSettings({ showNoteNames: !settings.showNoteNames })}
+          alwaysSustain={settings.alwaysSustain}
+          onToggleSustain={() => patchSettings({ alwaysSustain: !settings.alwaysSustain })}
+          showWaterfall={settings.showWaterfall}
+          onToggleWaterfall={() => patchSettings({ showWaterfall: !settings.showWaterfall })}
+          showLyrics={settings.showLyrics}
+          onToggleLyrics={() => patchSettings({ showLyrics: !settings.showLyrics })}
           showDebug={showDebug}
           onToggleDebug={() => setShowDebug((v) => !v)}
+          soundfontPath={settings.soundfontPath}
+          onLoadSoundfont={handleLoadSoundfont}
         />
 
         <AnimatePresence>
-          {showDebug && <DebugPanel onClose={() => setShowDebug(false)} />}
+          {showDebug && (
+            <div className="shrink-0 px-4 pt-3">
+              <DebugPanel
+                audioBackend={snapshot.audioBackend}
+                soundfontName={snapshot.soundfontName}
+                sustain={snapshot.sustain}
+                onClose={() => setShowDebug(false)}
+              />
+            </div>
+          )}
         </AnimatePresence>
 
-        {/* Responsive 2-column workspace on large screens */}
-        <div
-          className={`grid grid-cols-1 gap-4 items-start ${
-            showGuide ? 'xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_480px]' : ''
-          }`}
-        >
-          {/* Left Main Stage: Player + Lyrics + PC Keyboard + Piano */}
-          <div className="flex flex-col gap-4 min-w-0">
-            <PlayerBar
-              isPlaying={isPlaying}
-              onTogglePlay={togglePlay}
-              currentMs={currentMs}
-              totalDurationMs={totalDurationMs}
-              onSeek={(ms) => void jumpToMs(ms)}
-              speed={speed}
-              onChangeSpeed={setSpeed}
-              transpose={transpose}
-              onChangeTranspose={setTranspose}
-              volume={volume}
-              onChangeVolume={(v) => {
-                setVolume(v);
-                pianoEngine.setVolume(v);
-              }}
-              currentMeasure={currentMeasure}
-              currentChords={currentChords}
-              upcomingCue={upcomingCue}
-            />
-
-            {showLyrics && <LyricBanner lyric={currentLyric} />}
-
-            {song && (
-              <PcKeyboard
-                layout={layout}
-                keymap={song.keymap}
-                activeCodes={combinedCodes}
-                sustain={sustain}
-                showNoteNames={showNoteNames}
-                onPressKey={handlePressPcKey}
-                onReleaseKey={handleReleasePcKey}
-              />
+        {/* Main Desktop Workspace (fills remaining viewport, never scrolls page) */}
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          {/* Left Main Stage: Lyrics + PC Keyboard + Flex Waterfall + Piano */}
+          <main className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 p-3.5 overflow-hidden">
+            {settings.showLyrics && (
+              <div className="shrink-0">
+                <LyricBanner lyric={currentLyric} />
+              </div>
             )}
 
             {song && (
-              <div className="flex flex-col">
-                {showWaterfall && (
-                  <PianoWaterfall
-                    notes={song.notes}
-                    transpose={transpose}
-                    isPlaying={isPlaying}
-                    getPlaybackMs={getPlaybackMs}
-                  />
-                )}
-                <PianoKeys
-                  activeMidis={combinedMidis}
+              <div className="shrink-0">
+                <PcKeyboard
+                  layout={settings.layout}
                   keymap={song.keymap}
-                  showKeyLabels={showNoteNames}
-                  attachedTop={showWaterfall}
-                  onNoteOn={handleMouseNoteOn}
-                  onNoteOff={handleMouseNoteOff}
+                  activeCodes={combinedCodes}
+                  sustain={snapshot.sustain}
+                  showNoteNames={settings.showNoteNames}
+                  onPressKey={(code) => void engineClient.pcKeyDown(code)}
+                  onReleaseKey={(code) => void engineClient.pcKeyUp(code)}
                 />
               </div>
             )}
-          </div>
 
-          {/* Right Sidebar (on xl+): Live Measure & Lyrics Panel */}
-          {song && (
+            {song && (
+              <div className="flex-1 min-h-0 flex flex-col justify-end">
+                {settings.showWaterfall && (
+                  <PianoWaterfall
+                    notes={song.notes}
+                    transpose={settings.transpose}
+                    isPlaying={snapshot.isPlaying}
+                    getPlaybackMs={getPlaybackMs}
+                  />
+                )}
+                <div className="shrink-0">
+                  <PianoKeys
+                    activeMidis={combinedMidis}
+                    keymap={song.keymap}
+                    showKeyLabels={settings.showNoteNames}
+                    attachedTop={settings.showWaterfall}
+                    onNoteOn={(midi) => void engineClient.pianoNoteOn(midi)}
+                    onNoteOff={(midi) => void engineClient.pianoNoteOff(midi)}
+                  />
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* Right Docked Panel: Independent Scrollable Measure & Lyrics List */}
+          {song && settings.showGuide && (
             <aside
-              className="rounded-3xl p-4 border flex flex-col gap-3 xl:sticky xl:top-4 xl:max-h-[calc(100vh-110px)]"
+              className="w-[380px] 2xl:w-[430px] shrink-0 h-full min-h-0 border-l p-3.5 flex flex-col gap-2.5"
               style={{
                 background: 'var(--md-surface-low)',
                 borderColor: 'var(--md-outline-variant)',
@@ -306,41 +338,36 @@ export function App() {
                     LH
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowGuide((v) => !v)}
-                  className="px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer"
-                  style={{
-                    background: 'var(--md-surface)',
-                    borderColor: 'var(--md-outline-variant)',
-                  }}
-                >
-                  {showGuide ? 'Thu gọn' : 'Mở rộng'}
-                </button>
               </div>
-              <AnimatePresence initial={false}>
-                {showGuide && (
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.15 }}
-                    className="flex flex-col flex-1 min-h-0"
-                  >
-                    <MeasureGuide
-                      song={song}
-                      currentMeasure={currentMeasure}
-                      isPlaying={isPlaying}
-                      showNoteNames={showNoteNames}
-                      showLyrics={showLyrics}
-                      onJumpToMs={jumpToMs}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              <MeasureGuide
+                song={song}
+                currentMeasure={snapshot.currentMeasure}
+                isPlaying={snapshot.isPlaying}
+                showNoteNames={settings.showNoteNames}
+                showLyrics={settings.showLyrics}
+                onJumpToMs={(ms) => void engineClient.seekMs(ms)}
+              />
             </aside>
           )}
         </div>
+
+        {/* Fixed Bottom Transport Bar */}
+        <PlayerBar
+          isPlaying={snapshot.isPlaying}
+          onTogglePlay={() => void engineClient.playToggle()}
+          currentMs={snapshot.currentMs}
+          totalDurationMs={snapshot.totalDurationMs}
+          onSeek={(ms) => void engineClient.seekMs(ms)}
+          speed={settings.speed}
+          onChangeSpeed={(speed) => patchSettings({ speed })}
+          transpose={settings.transpose}
+          onChangeTranspose={(transpose) => patchSettings({ transpose })}
+          volume={settings.volume}
+          onChangeVolume={(volume) => patchSettings({ volume })}
+          currentMeasure={snapshot.currentMeasure}
+          currentChords={currentChords}
+          upcomingCue={upcomingCue}
+        />
       </div>
     </MotionConfig>
   );

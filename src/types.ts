@@ -49,3 +49,67 @@ export interface SongData {
   keymap: Record<string, KeymapEntry>;
   notes: ScoreNote[];
 }
+
+export interface AppSettings {
+  dark: boolean;
+  selectedSlug: string;
+  layout: LayoutMode;
+  mode: PlayMode;
+  showNoteNames: boolean;
+  alwaysSustain: boolean;
+  showWaterfall: boolean;
+  showLyrics: boolean;
+  showGuide: boolean;
+  volume: number;
+  speed: number;
+  transpose: number;
+  selectedMidiId: string;
+  soundfontPath: string | null;
+}
+
+export type SettingsPatch = Partial<AppSettings>;
+
+export interface MidiOutputInfo {
+  id: string;
+  name: string;
+}
+
+export interface AutoMidiNote {
+  midi: number;
+  hand: 0 | 1;
+}
+
+export interface EngineSnapshot {
+  isPlaying: boolean;
+  currentMs: number;
+  totalDurationMs: number;
+  currentMeasure: number;
+  sustain: boolean;
+  audioBackend: string;
+  soundfontName: string | null;
+  pianissimoAvailable: boolean;
+  autoCodes: string[];
+  autoMidis: AutoMidiNote[];
+  userCodes: string[];
+  userMidis: number[];
+}
+
+export interface ImportSongResponse {
+  catalog: SongCatalogItem[];
+  song: SongData;
+  slug: string;
+}
+
+export interface LogEventPayload {
+  level: 'input' | 'audio' | 'warn' | 'info';
+  event: string;
+  detail: string;
+}
+
+export interface BootstrapPayload {
+  settings: AppSettings;
+  catalog: SongCatalogItem[];
+  song: SongData | null;
+  midiOutputs: MidiOutputInfo[];
+  snapshot: EngineSnapshot;
+}

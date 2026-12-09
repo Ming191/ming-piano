@@ -3,5 +3,6 @@ dist/
 dist-ssr/
 *.local
 src-tauri/target/
+vst32-bridge/target/
 .DS_Store
 Thumbs.db

@@ -43,10 +43,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   upcomingCue,
 }) => {
   return (
-    <section
-      className="rounded-3xl px-5 py-3.5 border flex flex-col gap-3"
+    <footer
+      className="shrink-0 px-5 py-2.5 border-t flex flex-col gap-2"
       style={{
-        background: 'var(--md-surface)',
+        background: 'var(--md-surface-low)',
         borderColor: 'var(--md-outline-variant)',
       }}
     >
@@ -67,6 +67,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             max={Math.max(1000, Math.round(totalDurationMs))}
             value={Math.min(Math.round(currentMs), Math.round(totalDurationMs))}
             className="flex-1"
+            onPointerUp={(e: React.PointerEvent<HTMLElement>) => {
+              e.currentTarget.blur();
+            }}
             onInput={(e: React.FormEvent<HTMLElement>) => {
               const v = Number((e.currentTarget as HTMLInputElement).value);
               if (!Number.isNaN(v)) onSeek(v);
@@ -110,12 +113,19 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <Volume2 className="w-4 h-4 opacity-70" />
             <md-slider
               min={0}
-              max={127}
-              value={volume}
-              className="w-24"
+              max={100}
+              value={Math.round(volume * 100)}
+              className="w-28"
+              onPointerUp={(e: React.PointerEvent<HTMLElement>) => {
+                e.currentTarget.blur();
+              }}
               onInput={(e: React.FormEvent<HTMLElement>) => {
                 const v = Number((e.currentTarget as HTMLInputElement).value);
-                if (!Number.isNaN(v)) onChangeVolume(v);
+                if (!Number.isNaN(v)) onChangeVolume(v / 100);
+              }}
+              onChange={(e: React.FormEvent<HTMLElement>) => {
+                const v = Number((e.currentTarget as HTMLInputElement).value);
+                if (!Number.isNaN(v)) onChangeVolume(v / 100);
               }}
             />
           </div>
@@ -163,6 +173,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           ))}
         </div>
       </div>
-    </section>
+    </footer>
   );
 };

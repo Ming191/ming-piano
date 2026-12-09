@@ -279,14 +279,14 @@ export const PianoWaterfall: React.FC<PianoWaterfallProps> = React.memo(
 
     return (
       <div
-        className="rounded-t-3xl px-3 pt-3 pb-0 border border-b-0 overflow-hidden"
+        className="flex-1 min-h-[100px] flex flex-col rounded-t-2xl px-3 pt-2.5 pb-0 border border-b-0 overflow-hidden"
         style={{
           background: '#0e1017',
           borderColor: 'var(--md-outline-variant)',
         }}
       >
-        <div className="min-w-[780px] h-48 md:h-56 relative">
-          <canvas ref={canvasRef} className="w-full h-full block rounded-t-2xl" />
+        <div className="w-full flex-1 min-h-0 relative">
+          <canvas ref={canvasRef} className="w-full h-full block rounded-t-xl" />
         </div>
       </div>
     );

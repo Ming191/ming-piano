@@ -1,37 +1,66 @@
 import React from 'react';
-import { Moon, Music2, Settings, Sun } from 'lucide-react';
+import { FileUp, Moon, Music2, PanelRight, Settings, Sun } from 'lucide-react';
 import { M3SelectMenu } from './M3SelectMenu';
-import type { MidiOutputInfo } from '../audio/midiOut';
-import type { SongCatalogItem } from '../types';
+import type { MidiOutputInfo, SongCatalogItem } from '../types';
 
 interface HeaderBarProps {
-  audioReady: boolean;
+  audioBackend: string;
+  soundfontName: string | null;
+  pianissimoAvailable: boolean;
   midiOutputs: MidiOutputInfo[];
   selectedMidiId: string;
   onSelectMidiOutput: (id: string) => void;
   catalog: SongCatalogItem[];
   selectedSlug: string;
   onSelectSlug: (slug: string) => void;
+  onImportSong: () => void;
+  showGuide: boolean;
+  onToggleGuide: () => void;
   onOpenSettings: () => void;
   dark: boolean;
   onToggleDark: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
-  audioReady,
+  audioBackend,
+  soundfontName,
+  pianissimoAvailable,
   midiOutputs,
   selectedMidiId,
   onSelectMidiOutput,
   catalog,
   selectedSlug,
   onSelectSlug,
+  onImportSong,
+  showGuide,
+  onToggleGuide,
   onOpenSettings,
   dark,
   onToggleDark,
 }) => {
+  const nativeLabel =
+    audioBackend === 'rustysynth' && soundfontName
+      ? `SoundFont: ${soundfontName}`
+      : 'Rust Synth (Built-in)';
+
+  const audioOptions = [
+    {
+      value: 'native',
+      label: nativeLabel,
+    },
+    ...(pianissimoAvailable
+      ? [{ value: 'pianissimo', label: 'Pianissimo VST (Bridge)' }]
+      : []),
+    ...midiOutputs.map((o) => ({
+      value: o.id,
+      label: `MIDI: ${o.name}`,
+    })),
+    { value: '__refresh__', label: '↻ Quét cổng MIDI' },
+  ];
+
   return (
     <header
-      className="rounded-3xl px-5 py-3 border flex flex-wrap items-center justify-between gap-3"
+      className="shrink-0 px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-3"
       style={{
         background: 'var(--md-surface-low)',
         borderColor: 'var(--md-outline-variant)',
@@ -50,17 +79,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       <div className="flex flex-wrap items-center gap-2">
         <M3SelectMenu
           value={selectedMidiId}
-          options={[
-            {
-              value: 'web',
-              label: audioReady ? 'Steinway (Web)' : 'WebAudio (Đang tải...)',
-            },
-            ...midiOutputs.map((o) => ({
-              value: o.id,
-              label: `MIDI: ${o.name}`,
-            })),
-            { value: '__refresh__', label: '↻ Quét cổng MIDI' },
-          ]}
+          options={audioOptions}
           onChange={onSelectMidiOutput}
         />
 
@@ -69,6 +88,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           options={catalog.map((c) => ({ value: c.slug, label: c.title }))}
           onChange={onSelectSlug}
         />
+
+        <md-filled-tonal-icon-button
+          onClick={onImportSong}
+          title="Import MusicXML / MIDI / EOP"
+        >
+          <FileUp className="w-4 h-4" />
+        </md-filled-tonal-icon-button>
+
+        <md-icon-button
+          onClick={onToggleGuide}
+          title={showGuide ? 'Ẩn bảng Ô nhịp' : 'Hiện bảng Ô nhịp'}
+          style={showGuide ? { color: 'var(--md-primary)' } : undefined}
+        >
+          <PanelRight className="w-4 h-4" />
+        </md-icon-button>
 
         <md-filled-tonal-icon-button onClick={onOpenSettings} title="Cài đặt">
           <Settings className="w-4 h-4" />

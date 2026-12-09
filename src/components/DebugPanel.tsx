@@ -1,22 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Copy, Trash2, X } from 'lucide-react';
-import { pianoEngine } from '../audio/pianoEngine';
 import { debugLog, type DebugLogEntry } from '../utils/debugLog';
 
 interface DebugPanelProps {
+  audioBackend: string;
+  soundfontName: string | null;
+  sustain: boolean;
   onClose: () => void;
 }
 
-export const DebugPanel: React.FC<DebugPanelProps> = ({ onClose }) => {
+export const DebugPanel: React.FC<DebugPanelProps> = ({
+  audioBackend,
+  soundfontName,
+  sustain,
+  onClose,
+}) => {
   const [entries, setEntries] = useState<DebugLogEntry[]>(() => debugLog.getEntries());
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     return debugLog.subscribe(setEntries);
   }, []);
-
-  const stats = pianoEngine.getStats();
 
   const handleCopy = async () => {
     const text = entries
@@ -52,7 +57,7 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({ onClose }) => {
             className="font-mono-key px-2.5 py-0.5 rounded-full font-semibold"
             style={{ background: 'var(--md-surface)', color: 'var(--md-on-surface-variant)' }}
           >
-            ctx={stats.ctxState} · steinway={stats.ready ? 'ready' : 'loading'} · active={stats.activeVoices} · sus={stats.sustainedVoices}
+            backend={audioBackend} · sf2={soundfontName ?? 'none'} · sus={sustain ? 'on' : 'off'}
           </span>
         </div>
         <div className="flex items-center gap-1.5">

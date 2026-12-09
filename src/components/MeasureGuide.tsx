@@ -18,6 +18,7 @@ interface MeasureRowProps {
   isPlaying: boolean;
   showNoteNames: boolean;
   showLyrics: boolean;
+  listRef: React.RefObject<HTMLDivElement | null>;
   onJumpToMs: (ms: number) => void;
   onLyricEdit: (mNum: number, text: string) => void;
 }
@@ -33,16 +34,25 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
     isPlaying,
     showNoteNames,
     showLyrics,
+    listRef,
     onJumpToMs,
     onLyricEdit,
   }) => {
     const rowRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
-      if (isCurrent && isPlaying && rowRef.current) {
-        rowRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const container = listRef.current;
+      const row = rowRef.current;
+      if (isCurrent && isPlaying && container && row) {
+        const cRect = container.getBoundingClientRect();
+        const rRect = row.getBoundingClientRect();
+        const targetTop =
+          container.scrollTop +
+          (rRect.top - cRect.top) -
+          (container.clientHeight - rRect.height) / 2;
+        container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
       }
-    }, [isCurrent, isPlaying]);
+    }, [isCurrent, isPlaying, listRef]);
 
     return (
       <div
@@ -160,6 +170,7 @@ export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
   ({ song, currentMeasure, isPlaying, showNoteNames, showLyrics, onJumpToMs }) => {
     const storageKey = `eop_web_lyrics::${song.title}`;
     const [customLyrics, setCustomLyrics] = useState<Record<string, string>>({});
+    const listRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
       try {
@@ -221,7 +232,7 @@ export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
     );
 
     return (
-      <div className="flex flex-col gap-2.5 flex-1 min-h-0 overflow-y-auto pr-1">
+      <div ref={listRef} className="flex flex-col gap-2.5 flex-1 min-h-0 overflow-y-auto pr-1">
         {measures.map(({ mNum, mStart, cols }) => (
           <MeasureRow
             key={mNum}
@@ -234,6 +245,7 @@ export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
             isPlaying={isPlaying}
             showNoteNames={showNoteNames}
             showLyrics={showLyrics}
+            listRef={listRef}
             onJumpToMs={onJumpToMs}
             onLyricEdit={handleLyricEdit}
           />
