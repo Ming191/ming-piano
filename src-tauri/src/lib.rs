@@ -43,6 +43,17 @@ async fn import_song_dialog(
 }
 
 #[tauri::command]
+async fn delete_song(
+    engine: State<'_, Arc<AppEngine>>,
+    slug: String,
+) -> Result<ImportSongResponse, String> {
+    let eng = Arc::clone(&engine);
+    tauri::async_runtime::spawn_blocking(move || eng.delete_song(slug))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn update_settings(engine: State<'_, Arc<AppEngine>>, patch: SettingsPatch) -> AppSettings {
     engine.update_settings(patch)
 }
@@ -126,6 +137,7 @@ pub fn run() {
             get_bootstrap,
             select_song,
             import_song_dialog,
+            delete_song,
             update_settings,
             list_midi_outputs,
             select_midi_output,

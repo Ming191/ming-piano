@@ -765,6 +765,7 @@ pub fn import_score_file(
     let catalog_item = SongCatalogItem {
         slug: slug.clone(),
         title: raw.title,
+        is_custom: true,
         variants,
     };
 
@@ -781,6 +782,31 @@ pub fn import_score_file(
     }
 
     Ok((catalog_item, songs))
+}
+
+pub fn delete_user_song(slug: &str, user_songs_dir: &Path) -> Result<(), String> {
+    let cat_path = user_songs_dir.join("user_catalog.json");
+    let mut user_cat: Vec<SongCatalogItem> = fs::read_to_string(&cat_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
+    let prev_len = user_cat.len();
+    user_cat.retain(|c| c.slug != slug);
+    if user_cat.len() == prev_len {
+        return Err("Bài hát mặc định không thể xóa".to_string());
+    }
+
+    for layout in ["tkl", "full"] {
+        for mode in ["full", "accomp"] {
+            let p = user_songs_dir.join(format!("{}_{}_{}.json", slug, layout, mode));
+            let _ = fs::remove_file(p);
+        }
+    }
+
+    let cat_json = serde_json::to_string_pretty(&user_cat).map_err(|e| e.to_string())?;
+    fs::write(cat_path, cat_json).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[cfg(test)]

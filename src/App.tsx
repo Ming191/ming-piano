@@ -164,6 +164,17 @@ export function App() {
       .catch(() => {});
   }, []);
 
+  const handleDeleteSong = useCallback((slug: string) => {
+    void engineClient
+      .deleteSong(slug)
+      .then((res) => {
+        setCatalog(res.catalog);
+        setSong(res.song);
+        setSettings((prev) => ({ ...prev, selectedSlug: res.slug }));
+      })
+      .catch(() => {});
+  }, []);
+
   const combinedCodes = useMemo(() => {
     const set = new Set(snapshot.userCodes);
     for (const c of snapshot.autoCodes) set.add(c);
@@ -217,6 +228,7 @@ export function App() {
           selectedSlug={settings.selectedSlug}
           onSelectSlug={(slug) => handleSelectSong(slug, settings.layout, settings.mode)}
           onImportSong={handleImportSong}
+          onDeleteSong={handleDeleteSong}
           showGuide={settings.showGuide}
           onToggleGuide={() => patchSettings({ showGuide: !settings.showGuide })}
           onOpenSettings={() => setShowSettings(true)}

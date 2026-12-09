@@ -12,6 +12,7 @@ export interface SongVariant {
 export interface SongCatalogItem {
   slug: string;
   title: string;
+  isCustom?: boolean;
   variants: SongVariant[];
 }
 

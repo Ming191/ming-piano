@@ -41,7 +41,8 @@ pub fn load_catalog(data_dir: Option<&Path>, user_dir: &Path) -> Vec<SongCatalog
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
 
-    for item in user_cat {
+    for mut item in user_cat {
+        item.is_custom = true;
         list.retain(|x| x.slug != item.slug);
         list.push(item);
     }

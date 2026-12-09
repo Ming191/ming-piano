@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 use crate::audio::AudioRouter;
-use crate::importer::import_score_file;
+use crate::importer::{delete_user_song, import_score_file};
 use crate::score::{load_catalog, load_song, resolve_data_dir, user_songs_dir};
 use crate::settings::{apply_patch, load_settings};
 use crate::types::{
@@ -469,6 +469,55 @@ impl AppEngine {
         self.emit_log(&guard, "info", "import", format!("Imported {} ({})", item.title, slug));
         self.emit_snapshot(&guard);
         Ok(ImportSongResponse { catalog, song, slug })
+    }
+
+    pub fn delete_song(&self, slug: String) -> Result<ImportSongResponse, String> {
+        let user_dir = user_songs_dir();
+        delete_user_song(&slug, &user_dir)?;
+
+        let mut guard = self.inner.lock().unwrap();
+        let data_dir = guard.data_dir.clone();
+        guard.catalog = load_catalog(data_dir.as_deref(), &user_dir);
+
+        let next_slug = if guard.settings.selected_slug == slug {
+            guard.playback.is_playing = false;
+            guard.playback.current_ms = 0.0;
+            guard.playback.next_idx = 0;
+            for n in guard.playback.active_auto.drain(..) {
+                self.audio.note_off(n.midi_transposed);
+            }
+            guard
+                .catalog
+                .first()
+                .map(|c| c.slug.clone())
+                .unwrap_or_else(|| "camonnguoidathuccungtoi".to_string())
+        } else {
+            guard.settings.selected_slug.clone()
+        };
+
+        let layout = guard.settings.layout;
+        let mode = guard.settings.mode;
+        let song = load_song(data_dir.as_deref(), &user_dir, &next_slug, layout, mode)?;
+        let total = song.notes.iter().map(|n| n.t_off).fold(0.0_f64, f64::max);
+        guard.playback.total_duration_ms = total;
+        guard.playback.last_measure = song.notes.first().map(|n| n.measure).unwrap_or(1);
+
+        apply_patch(
+            &mut guard.settings,
+            SettingsPatch {
+                selected_slug: Some(next_slug.clone()),
+                ..Default::default()
+            },
+        );
+        guard.song = Some(song.clone());
+        let catalog = guard.catalog.clone();
+        self.emit_log(&guard, "info", "delete", format!("Deleted {}", slug));
+        self.emit_snapshot(&guard);
+        Ok(ImportSongResponse {
+            catalog,
+            song,
+            slug: next_slug,
+        })
     }
 
     pub fn update_settings(&self, patch: SettingsPatch) -> AppSettings {

@@ -10,6 +10,7 @@ import {
   Settings,
   Square,
   Sun,
+  Trash2,
   X,
 } from 'lucide-react';
 import { M3SelectMenu } from './M3SelectMenu';
@@ -26,6 +27,7 @@ interface HeaderBarProps {
   selectedSlug: string;
   onSelectSlug: (slug: string) => void;
   onImportSong: () => void;
+  onDeleteSong: (slug: string) => void;
   showGuide: boolean;
   onToggleGuide: () => void;
   onOpenSettings: () => void;
@@ -44,6 +46,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   selectedSlug,
   onSelectSlug,
   onImportSong,
+  onDeleteSong,
   showGuide,
   onToggleGuide,
   onOpenSettings,
@@ -96,6 +99,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       // ignore
     }
   };
+
+  const selectedSongItem = catalog.find((c) => c.slug === selectedSlug);
+  const canDeleteSelected = Boolean(selectedSongItem?.isCustom);
 
   const nativeLabel =
     audioBackend === 'rustysynth' && soundfontName
@@ -170,6 +176,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         >
           <FileUp className="w-4 h-4" />
         </md-filled-tonal-icon-button>
+
+        {canDeleteSelected && (
+          <md-icon-button
+            onClick={() => onDeleteSong(selectedSlug)}
+            title="Xóa bài đã import"
+            style={{ color: '#e5484d' }}
+          >
+            <Trash2 className="w-4 h-4" />
+          </md-icon-button>
+        )}
 
         <md-icon-button
           onClick={onToggleGuide}

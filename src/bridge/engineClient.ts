@@ -21,6 +21,8 @@ export const engineClient = {
 
   importSongDialog: (): Promise<ImportSongResponse | null> => invoke('import_song_dialog'),
 
+  deleteSong: (slug: string): Promise<ImportSongResponse> => invoke('delete_song', { slug }),
+
   updateSettings: (patch: SettingsPatch): Promise<AppSettings> =>
     invoke('update_settings', { patch }),
 

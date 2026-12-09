@@ -38,6 +38,8 @@ pub struct SongVariant {
 pub struct SongCatalogItem {
     pub slug: String,
     pub title: String,
+    #[serde(default)]
+    pub is_custom: bool,
     pub variants: Vec<SongVariant>,
 }
 
