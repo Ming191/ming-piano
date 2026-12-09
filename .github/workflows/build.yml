@@ -1,0 +1,46 @@
+name: Build Desktop
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            target: linux
+          - platform: windows-latest
+            target: windows
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
+
+      - run: npm ci
+      - run: npm run tauri build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ming-piano-${{ matrix.target }}
+          path: |
+            src-tauri/target/release/bundle/**
+            src-tauri/target/release/ming-piano.exe
+            src-tauri/target/release/ming-piano
+          if-no-files-found: ignore

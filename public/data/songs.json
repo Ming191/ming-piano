@@ -1,0 +1,122 @@
+[
+  {
+    "slug": "camonnguoidathuccungtoi",
+    "title": "Cảm Ơn Người Đã Thức Cùng Tôi",
+    "variants": [
+      {
+        "layout": "tkl",
+        "mode": "full",
+        "file": "data/camonnguoidathuccungtoi_tkl_full.json",
+        "noteCount": 571
+      },
+      {
+        "layout": "tkl",
+        "mode": "accomp",
+        "file": "data/camonnguoidathuccungtoi_tkl_accomp.json",
+        "noteCount": 260
+      },
+      {
+        "layout": "full",
+        "mode": "full",
+        "file": "data/camonnguoidathuccungtoi_full_full.json",
+        "noteCount": 571
+      },
+      {
+        "layout": "full",
+        "mode": "accomp",
+        "file": "data/camonnguoidathuccungtoi_full_accomp.json",
+        "noteCount": 260
+      }
+    ]
+  },
+  {
+    "slug": "viendanho",
+    "title": "Viên Đá Nhỏ",
+    "variants": [
+      {
+        "layout": "tkl",
+        "mode": "full",
+        "file": "data/viendanho_tkl_full.json",
+        "noteCount": 969
+      },
+      {
+        "layout": "tkl",
+        "mode": "accomp",
+        "file": "data/viendanho_tkl_accomp.json",
+        "noteCount": 513
+      },
+      {
+        "layout": "full",
+        "mode": "full",
+        "file": "data/viendanho_full_full.json",
+        "noteCount": 969
+      },
+      {
+        "layout": "full",
+        "mode": "accomp",
+        "file": "data/viendanho_full_accomp.json",
+        "noteCount": 513
+      }
+    ]
+  },
+  {
+    "slug": "congidephon",
+    "title": "Còn Gì Đẹp Hơn",
+    "variants": [
+      {
+        "layout": "tkl",
+        "mode": "full",
+        "file": "data/congidephon_tkl_full.json",
+        "noteCount": 166
+      },
+      {
+        "layout": "tkl",
+        "mode": "accomp",
+        "file": "data/congidephon_tkl_accomp.json",
+        "noteCount": 91
+      },
+      {
+        "layout": "full",
+        "mode": "full",
+        "file": "data/congidephon_full_full.json",
+        "noteCount": 166
+      },
+      {
+        "layout": "full",
+        "mode": "accomp",
+        "file": "data/congidephon_full_accomp.json",
+        "noteCount": 91
+      }
+    ]
+  },
+  {
+    "slug": "test",
+    "title": "Test Score",
+    "variants": [
+      {
+        "layout": "tkl",
+        "mode": "full",
+        "file": "data/test_tkl_full.json",
+        "noteCount": 1338
+      },
+      {
+        "layout": "tkl",
+        "mode": "accomp",
+        "file": "data/test_tkl_accomp.json",
+        "noteCount": 773
+      },
+      {
+        "layout": "full",
+        "mode": "full",
+        "file": "data/test_full_full.json",
+        "noteCount": 1338
+      },
+      {
+        "layout": "full",
+        "mode": "accomp",
+        "file": "data/test_full_accomp.json",
+        "noteCount": 773
+      }
+    ]
+  }
+]
