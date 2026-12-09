@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   Copy,
@@ -211,34 +212,43 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           className="flex items-center gap-1 pl-2 ml-1 border-l"
           style={{ borderColor: 'var(--md-outline-variant)' }}
         >
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            transition={{ duration: 0.12 }}
             onClick={handleMinimize}
             title={t.minimize}
-            className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer"
+            className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer"
           >
             <Minus className="w-3.5 h-3.5 opacity-80" />
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            transition={{ duration: 0.12 }}
             onClick={handleToggleMaximize}
             title={isMaximized ? t.restore : t.maximize}
-            className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer"
+            className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer"
           >
             {isMaximized ? (
               <Copy className="w-3 h-3 opacity-80" />
             ) : (
               <Square className="w-3 h-3 opacity-80" />
             )}
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            transition={{ duration: 0.12 }}
             onClick={handleClose}
             title={t.close}
-            className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-red-500/15 hover:text-red-500 cursor-pointer"
+            className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-red-500/20 dark:hover:bg-red-500/25 hover:text-red-500 cursor-pointer"
           >
             <X className="w-3.5 h-3.5 opacity-85" />
-          </button>
+          </motion.button>
         </div>
       </div>
     </header>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import { Minus, Pause, Play, Plus, Volume2 } from 'lucide-react';
 import { M3SelectMenu } from './M3SelectMenu';
 import type { I18nStrings } from '../i18n';
@@ -146,7 +147,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         style={{ borderColor: 'var(--md-surface-high)' }}
       >
         <div className="flex items-center gap-2 shrink-0">
-          <span
+          <motion.span
+            key={currentMeasure}
+            initial={{ scale: 0.94, opacity: 0.7 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ duration: 0.14 }}
             className="font-mono-key text-xs font-bold px-3 py-1 rounded-full tabular-nums min-w-[60px] text-center"
             style={{
               background: 'var(--md-surface-low)',
@@ -154,8 +159,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             }}
           >
             {t.measurePrefix} {currentMeasure}
-          </span>
-          <span
+          </motion.span>
+          <motion.span
+            key={currentChords.join('|') || 'none'}
+            initial={{ opacity: 0.6, y: 2 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.14 }}
             className="font-mono-key text-xs font-bold px-3 py-1 rounded-full min-w-[90px] text-center"
             style={{
               background: currentChords.length > 0 ? 'var(--md-chord-bg)' : 'var(--md-surface-low)',
@@ -163,7 +172,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             }}
           >
             {currentChords.length > 0 ? currentChords.join(' → ') : '—'}
-          </span>
+          </motion.span>
         </div>
 
         <div className="flex items-center gap-1.5 text-xs flex-1 min-w-0 overflow-hidden">

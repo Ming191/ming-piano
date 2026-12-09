@@ -7,7 +7,7 @@ interface LyricBannerProps {
 
 export const LyricBanner: React.FC<LyricBannerProps> = ({ lyric }) => {
   return (
-    <AnimatePresence>
+    <AnimatePresence mode="wait">
       {lyric && (
         <motion.div
           key={lyric}
