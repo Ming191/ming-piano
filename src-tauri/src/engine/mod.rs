@@ -439,4 +439,11 @@ impl AppEngine {
             self.emit_snapshot(&guard);
         }
     }
+
+    pub fn shutdown(&self) {
+        let mut guard = self.inner.lock().unwrap();
+        guard.playback.stop_and_release(&self.audio);
+        drop(guard);
+        let _ = self.audio.select_output("native");
+    }
 }

@@ -127,6 +127,7 @@ struct VstHost {
     in_right: Vec<f32>,
     out_left: Vec<f32>,
     out_right: Vec<f32>,
+    midi_batch: Vec<[u8; 4]>,
     gain: f32,
 }
 
@@ -176,6 +177,7 @@ impl VstHost {
             in_right: vec![0.0; block_size.max(2048)],
             out_left: vec![0.0; block_size.max(2048)],
             out_right: vec![0.0; block_size.max(2048)],
+            midi_batch: Vec::with_capacity(64),
             gain: 0.85,
         })
     }
@@ -223,12 +225,14 @@ impl VstHost {
     }
 
     unsafe fn render(&mut self, output: &mut [f32], channels: usize, rx: &Receiver<[u8; 4]>) {
-        let mut batch = Vec::new();
+        self.midi_batch.clear();
         while let Ok(msg) = rx.try_recv() {
-            batch.push(msg);
+            self.midi_batch.push(msg);
         }
-        if !batch.is_empty() {
-            self.send_midi_batch(&batch);
+        if !self.midi_batch.is_empty() {
+            let msgs = std::mem::take(&mut self.midi_batch);
+            self.send_midi_batch(&msgs);
+            self.midi_batch = msgs;
         }
 
         let frames = output.len() / channels.max(1);

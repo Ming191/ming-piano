@@ -124,8 +124,9 @@ fn piano_note_off(engine: State<'_, Arc<AppEngine>>, midi: u8) {
 pub fn run() {
     let engine = AppEngine::new();
     let engine_for_setup = Arc::clone(&engine);
+    let engine_for_exit = Arc::clone(&engine);
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(engine)
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -150,6 +151,12 @@ pub fn run() {
             piano_note_on,
             piano_note_off,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(move |_app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            engine_for_exit.shutdown();
+        }
+    });
 }
