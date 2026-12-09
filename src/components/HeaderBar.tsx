@@ -1,5 +1,17 @@
-import React from 'react';
-import { FileUp, Moon, Music2, PanelRight, Settings, Sun } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import {
+  Copy,
+  FileUp,
+  Minus,
+  Moon,
+  Music2,
+  PanelRight,
+  Settings,
+  Square,
+  Sun,
+  X,
+} from 'lucide-react';
 import { M3SelectMenu } from './M3SelectMenu';
 import type { MidiOutputInfo, SongCatalogItem } from '../types';
 
@@ -38,6 +50,53 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   dark,
   onToggleDark,
 }) => {
+  const [isMaximized, setIsMaximized] = useState(false);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    try {
+      const win = getCurrentWindow();
+      void win.isMaximized().then(setIsMaximized).catch(() => {});
+      void win
+        .onResized(() => {
+          void win.isMaximized().then(setIsMaximized).catch(() => {});
+        })
+        .then((fn) => {
+          unlisten = fn;
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore outside Tauri
+    }
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const handleMinimize = () => {
+    try {
+      void getCurrentWindow().minimize();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleToggleMaximize = () => {
+    try {
+      void getCurrentWindow().toggleMaximize();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleClose = () => {
+    try {
+      void getCurrentWindow().close();
+    } catch {
+      // ignore
+    }
+  };
+
   const nativeLabel =
     audioBackend === 'rustysynth' && soundfontName
       ? `SoundFont: ${soundfontName}`
@@ -60,20 +119,36 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   return (
     <header
-      className="shrink-0 px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-3"
+      data-tauri-drag-region
+      onDoubleClick={(e) => {
+        if (e.target === e.currentTarget) {
+          handleToggleMaximize();
+        }
+      }}
+      className="shrink-0 px-4 py-2 border-b flex items-center justify-between gap-3"
       style={{
         background: 'var(--md-surface-low)',
         borderColor: 'var(--md-outline-variant)',
       }}
     >
-      <div className="flex items-center gap-3">
+      <div
+        data-tauri-drag-region
+        onDoubleClick={handleToggleMaximize}
+        className="flex items-center gap-2.5 pr-4 select-none"
+      >
         <div
-          className="w-9 h-9 rounded-2xl flex items-center justify-center shadow-xs"
+          data-tauri-drag-region
+          className="w-8 h-8 rounded-xl flex items-center justify-center shadow-xs pointer-events-none"
           style={{ background: 'var(--md-primary)', color: 'var(--md-on-primary)' }}
         >
-          <Music2 className="w-5 h-5" />
+          <Music2 className="w-4 h-4" />
         </div>
-        <h1 className="text-lg font-bold tracking-tight">Ming Piano</h1>
+        <h1
+          data-tauri-drag-region
+          className="text-base font-bold tracking-tight pointer-events-none"
+        >
+          Ming Piano
+        </h1>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -111,6 +186,41 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <md-icon-button onClick={onToggleDark} title="Đổi giao diện Sáng / Tối">
           {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </md-icon-button>
+
+        {/* Chromebook / Material 3 Window Controls */}
+        <div
+          className="flex items-center gap-1 pl-2 ml-1 border-l"
+          style={{ borderColor: 'var(--md-outline-variant)' }}
+        >
+          <button
+            type="button"
+            onClick={handleMinimize}
+            title="Thu nhỏ"
+            className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer"
+          >
+            <Minus className="w-3.5 h-3.5 opacity-80" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleMaximize}
+            title={isMaximized ? 'Khôi phục' : 'Phóng to'}
+            className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer"
+          >
+            {isMaximized ? (
+              <Copy className="w-3 h-3 opacity-80" />
+            ) : (
+              <Square className="w-3 h-3 opacity-80" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleClose}
+            title="Đóng"
+            className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-red-500/15 hover:text-red-500 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5 opacity-85" />
+          </button>
+        </div>
       </div>
     </header>
   );
