@@ -1,10 +1,10 @@
-mod audio;
+pub mod audio;
 mod engine;
-mod importer;
+pub mod importer;
 mod keyhook;
 mod score;
 mod settings;
-mod types;
+pub mod types;
 
 use engine::AppEngine;
 use std::sync::Arc;
