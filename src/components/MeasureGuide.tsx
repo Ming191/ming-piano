@@ -64,6 +64,8 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
           background: isCurrent ? 'var(--md-surface-container)' : 'var(--md-surface)',
           borderColor: isCurrent ? 'var(--md-primary)' : 'var(--md-outline-variant)',
           borderLeftWidth: isCurrent ? '4px' : '1px',
+          contentVisibility: 'auto',
+          containIntrinsicSize: '0 88px',
         }}
       >
         {/* Measure number + Chords */}

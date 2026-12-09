@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { Keyboard } from 'lucide-react';
 import { engineClient } from './bridge/engineClient';
 import { DebugPanel } from './components/DebugPanel';
@@ -365,57 +365,51 @@ export function App() {
           </main>
 
           {/* Right Docked Panel: Independent Scrollable Measure & Lyrics List */}
-          <AnimatePresence initial={false}>
-            {song && settings.showGuide && (
-              <motion.aside
-                initial={{ opacity: 0, x: 24 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 24 }}
-                transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
-                className="w-[380px] 2xl:w-[430px] shrink-0 h-full min-h-0 border-l p-3.5 flex flex-col gap-2.5"
-                style={{
-                  background: 'var(--md-surface-low)',
-                  borderColor: 'var(--md-outline-variant)',
-                }}
-              >
-                <div className="flex items-center justify-between shrink-0">
-                  <div className="flex items-center gap-2">
-                    <Keyboard className="w-4 h-4 opacity-70" />
-                    <h2 className="text-sm font-bold">{t.measurePanelTitle}</h2>
-                    <span
-                      className="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                      style={{
-                        background: 'var(--md-primary-container)',
-                        color: 'var(--md-on-primary-container)',
-                      }}
-                    >
-                      RH
-                    </span>
-                    <span
-                      className="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                      style={{
-                        background: 'var(--md-tertiary-container)',
-                        color: 'var(--md-on-tertiary-container)',
-                      }}
-                    >
-                      LH
-                    </span>
-                  </div>
+          {song && settings.showGuide && (
+            <aside
+              className="w-[380px] 2xl:w-[430px] shrink-0 h-full min-h-0 border-l p-3.5 flex flex-col gap-2.5"
+              style={{
+                background: 'var(--md-surface-low)',
+                borderColor: 'var(--md-outline-variant)',
+              }}
+            >
+              <div className="flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2">
+                  <Keyboard className="w-4 h-4 opacity-70" />
+                  <h2 className="text-sm font-bold">{t.measurePanelTitle}</h2>
+                  <span
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                    style={{
+                      background: 'var(--md-primary-container)',
+                      color: 'var(--md-on-primary-container)',
+                    }}
+                  >
+                    RH
+                  </span>
+                  <span
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                    style={{
+                      background: 'var(--md-tertiary-container)',
+                      color: 'var(--md-on-tertiary-container)',
+                    }}
+                  >
+                    LH
+                  </span>
                 </div>
-                <MeasureGuide
-                  song={song}
-                  customLyrics={customLyrics}
-                  currentMeasure={snapshot.currentMeasure}
-                  isPlaying={snapshot.isPlaying}
-                  showNoteNames={settings.showNoteNames}
-                  showLyrics={settings.showLyrics}
-                  measurePrefix={t.measurePrefix}
-                  onJumpToMs={(ms) => void engineClient.seekMs(ms)}
-                  onSaveCustomLyric={handleSaveCustomLyric}
-                />
-              </motion.aside>
-            )}
-          </AnimatePresence>
+              </div>
+              <MeasureGuide
+                song={song}
+                customLyrics={customLyrics}
+                currentMeasure={snapshot.currentMeasure}
+                isPlaying={snapshot.isPlaying}
+                showNoteNames={settings.showNoteNames}
+                showLyrics={settings.showLyrics}
+                measurePrefix={t.measurePrefix}
+                onJumpToMs={(ms) => void engineClient.seekMs(ms)}
+                onSaveCustomLyric={handleSaveCustomLyric}
+              />
+            </aside>
+          )}
         </div>
 
         {/* Fixed Bottom Transport Bar */}
