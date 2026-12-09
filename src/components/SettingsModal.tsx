@@ -1,11 +1,14 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
+import type { I18nStrings, Locale } from '../i18n';
 import type { LayoutMode, PlayMode } from '../types';
 
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
+  locale: Locale;
+  onChangeLocale: (locale: Locale) => void;
   layout: LayoutMode;
   onChangeLayout: (layout: LayoutMode) => void;
   mode: PlayMode;
@@ -22,11 +25,14 @@ interface SettingsModalProps {
   onToggleDebug: () => void;
   soundfontPath: string | null;
   onLoadSoundfont: (path: string | null) => Promise<void>;
+  t: I18nStrings;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   onClose,
+  locale,
+  onChangeLocale,
   layout,
   onChangeLayout,
   mode,
@@ -43,6 +49,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleDebug,
   soundfontPath,
   onLoadSoundfont,
+  t,
 }) => {
   const [sf2Input, setSf2Input] = React.useState(soundfontPath ?? '');
   const [sf2Error, setSf2Error] = React.useState<string | null>(null);
@@ -85,15 +92,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }}
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold tracking-tight">Cài đặt</h2>
-              <md-icon-button onClick={onClose} title="Đóng">
+              <h2 className="text-lg font-bold tracking-tight">{t.settingsTitle}</h2>
+              <md-icon-button onClick={onClose} title={t.close}>
                 <X className="w-4 h-4" />
               </md-icon-button>
             </div>
 
             <div className="flex flex-col gap-4 text-sm">
               <div className="flex items-center justify-between gap-4">
-                <span className="font-medium">Layout bàn phím</span>
+                <span className="font-medium">{t.language}</span>
+                <md-chip-set>
+                  <md-filter-chip
+                    label="Tiếng Việt"
+                    selected={locale === 'vi' || undefined}
+                    onClick={() => onChangeLocale('vi')}
+                  />
+                  <md-filter-chip
+                    label="English"
+                    selected={locale === 'en' || undefined}
+                    onClick={() => onChangeLocale('en')}
+                  />
+                </md-chip-set>
+              </div>
+
+              <div className="flex items-center justify-between gap-4">
+                <span className="font-medium">{t.keyboardLayout}</span>
                 <md-chip-set>
                   <md-filter-chip
                     label="TKL 87"
@@ -109,15 +132,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               <div className="flex items-center justify-between gap-4">
-                <span className="font-medium">Chế độ nốt</span>
+                <span className="font-medium">{t.noteMode}</span>
                 <md-chip-set>
                   <md-filter-chip
-                    label="2 Tay"
+                    label={t.twoHands}
                     selected={mode === 'full' || undefined}
                     onClick={() => onChangeMode('full')}
                   />
                   <md-filter-chip
-                    label="Đệm"
+                    label={t.accomp}
                     selected={mode === 'accomp' || undefined}
                     onClick={() => onChangeMode('accomp')}
                   />
@@ -127,27 +150,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="h-px" style={{ background: 'var(--md-outline-variant)', opacity: 0.5 }} />
 
               <label className="flex items-center justify-between gap-4 cursor-pointer">
-                <span>Hiển thị tên nốt</span>
+                <span>{t.showNoteNames}</span>
                 <md-switch selected={showNoteNames || undefined} onClick={onToggleNoteNames} />
               </label>
 
               <label className="flex items-center justify-between gap-4 cursor-pointer">
-                <span>Giữ ngân (Sustain)</span>
+                <span>{t.alwaysSustain}</span>
                 <md-switch selected={alwaysSustain || undefined} onClick={onToggleSustain} />
               </label>
 
               <label className="flex items-center justify-between gap-4 cursor-pointer">
-                <span>Hiệu ứng Waterfall</span>
+                <span>{t.waterfallEffect}</span>
                 <md-switch selected={showWaterfall || undefined} onClick={onToggleWaterfall} />
               </label>
 
               <label className="flex items-center justify-between gap-4 cursor-pointer">
-                <span>Lời bài hát</span>
+                <span>{t.lyrics}</span>
                 <md-switch selected={showLyrics || undefined} onClick={onToggleLyrics} />
               </label>
 
               <label className="flex items-center justify-between gap-4 cursor-pointer">
-                <span>Audio & Input Debug Log</span>
+                <span>{t.debugLog}</span>
                 <md-switch selected={showDebug || undefined} onClick={onToggleDebug} />
               </label>
 
@@ -155,14 +178,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-medium">SoundFont (.sf2)</span>
+                  <span className="font-medium">{t.soundfont}</span>
                   {soundfontPath && (
                     <button
                       type="button"
                       onClick={() => void onLoadSoundfont(null)}
                       className="text-xs font-semibold opacity-75 hover:opacity-100 cursor-pointer"
                     >
-                      Dùng Built-in
+                      {t.useBuiltin}
                     </button>
                   )}
                 </div>
@@ -171,7 +194,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="text"
                     value={sf2Input}
                     onChange={(e) => setSf2Input(e.target.value)}
-                    placeholder="Đường dẫn file .sf2 (tuỳ chọn)"
+                    placeholder={t.sf2Placeholder}
                     className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border text-xs bg-transparent"
                     style={{ borderColor: 'var(--md-outline-variant)' }}
                   />
@@ -190,7 +213,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       borderColor: 'var(--md-outline-variant)',
                     }}
                   >
-                    Nạp
+                    {t.load}
                   </button>
                 </div>
                 {sf2Error && <span className="text-[11px] text-red-500">{sf2Error}</span>}
@@ -199,7 +222,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className="flex justify-end pt-1">
               <md-filled-button onClick={onClose} style={{ minWidth: '92px' }}>
-                Xong
+                {t.done}
               </md-filled-button>
             </div>
           </motion.div>

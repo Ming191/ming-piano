@@ -53,6 +53,7 @@ export interface SongData {
 
 export interface AppSettings {
   dark: boolean;
+  locale: 'vi' | 'en';
   selectedSlug: string;
   layout: LayoutMode;
   mode: PlayMode;
@@ -95,9 +96,15 @@ export interface EngineSnapshot {
   userMidis: number[];
 }
 
+export interface SongSelectionPayload {
+  song: SongData;
+  customLyrics: Record<string, string>;
+}
+
 export interface ImportSongResponse {
   catalog: SongCatalogItem[];
   song: SongData;
+  customLyrics: Record<string, string>;
   slug: string;
 }
 
@@ -111,6 +118,7 @@ export interface BootstrapPayload {
   settings: AppSettings;
   catalog: SongCatalogItem[];
   song: SongData | null;
+  customLyrics: Record<string, string>;
   midiOutputs: MidiOutputInfo[];
   snapshot: EngineSnapshot;
 }

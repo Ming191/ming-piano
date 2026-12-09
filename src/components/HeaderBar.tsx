@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { M3SelectMenu } from './M3SelectMenu';
+import type { I18nStrings } from '../i18n';
 import type { MidiOutputInfo, SongCatalogItem } from '../types';
 
 interface HeaderBarProps {
@@ -33,6 +34,7 @@ interface HeaderBarProps {
   onOpenSettings: () => void;
   dark: boolean;
   onToggleDark: () => void;
+  t: I18nStrings;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -52,6 +54,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenSettings,
   dark,
   onToggleDark,
+  t,
 }) => {
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -106,7 +109,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const nativeLabel =
     audioBackend === 'rustysynth' && soundfontName
       ? `SoundFont: ${soundfontName}`
-      : 'Rust Synth (Built-in)';
+      : t.rustSynthBuiltin;
 
   const audioOptions = [
     {
@@ -114,13 +117,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       label: nativeLabel,
     },
     ...(pianissimoAvailable
-      ? [{ value: 'pianissimo', label: 'Pianissimo VST (Bridge)' }]
+      ? [{ value: 'pianissimo', label: t.pianissimoBridge }]
       : []),
     ...midiOutputs.map((o) => ({
       value: o.id,
       label: `MIDI: ${o.name}`,
     })),
-    { value: '__refresh__', label: '↻ Quét cổng MIDI' },
+    { value: '__refresh__', label: t.refreshMidi },
   ];
 
   return (
@@ -153,7 +156,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           data-tauri-drag-region
           className="text-base font-bold tracking-tight pointer-events-none"
         >
-          Ming Piano
+          {t.appName}
         </h1>
       </div>
 
@@ -172,7 +175,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         <md-filled-tonal-icon-button
           onClick={onImportSong}
-          title="Import MusicXML / MIDI / EOP"
+          title={t.importScore}
         >
           <FileUp className="w-4 h-4" />
         </md-filled-tonal-icon-button>
@@ -180,7 +183,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {canDeleteSelected && (
           <md-icon-button
             onClick={() => onDeleteSong(selectedSlug)}
-            title="Xóa bài đã import"
+            title={t.deleteImported}
             style={{ color: '#e5484d' }}
           >
             <Trash2 className="w-4 h-4" />
@@ -189,17 +192,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         <md-icon-button
           onClick={onToggleGuide}
-          title={showGuide ? 'Ẩn bảng Ô nhịp' : 'Hiện bảng Ô nhịp'}
+          title={showGuide ? t.hideGuide : t.showGuide}
           style={showGuide ? { color: 'var(--md-primary)' } : undefined}
         >
           <PanelRight className="w-4 h-4" />
         </md-icon-button>
 
-        <md-filled-tonal-icon-button onClick={onOpenSettings} title="Cài đặt">
+        <md-filled-tonal-icon-button onClick={onOpenSettings} title={t.settings}>
           <Settings className="w-4 h-4" />
         </md-filled-tonal-icon-button>
 
-        <md-icon-button onClick={onToggleDark} title="Đổi giao diện Sáng / Tối">
+        <md-icon-button onClick={onToggleDark} title={t.toggleTheme}>
           {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </md-icon-button>
 
@@ -211,7 +214,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             type="button"
             onClick={handleMinimize}
-            title="Thu nhỏ"
+            title={t.minimize}
             className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer"
           >
             <Minus className="w-3.5 h-3.5 opacity-80" />
@@ -219,7 +222,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             type="button"
             onClick={handleToggleMaximize}
-            title={isMaximized ? 'Khôi phục' : 'Phóng to'}
+            title={isMaximized ? t.restore : t.maximize}
             className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer"
           >
             {isMaximized ? (
@@ -231,7 +234,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             type="button"
             onClick={handleClose}
-            title="Đóng"
+            title={t.close}
             className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-red-500/15 hover:text-red-500 cursor-pointer"
           >
             <X className="w-3.5 h-3.5 opacity-85" />

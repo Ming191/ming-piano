@@ -1,6 +1,7 @@
 import React from 'react';
 import { Minus, Pause, Play, Plus, Volume2 } from 'lucide-react';
 import { M3SelectMenu } from './M3SelectMenu';
+import type { I18nStrings } from '../i18n';
 
 function formatTime(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -24,6 +25,7 @@ interface PlayerBarProps {
   currentMeasure: number;
   currentChords: string[];
   upcomingCue: string[];
+  t: I18nStrings;
 }
 
 export const PlayerBar: React.FC<PlayerBarProps> = ({
@@ -41,6 +43,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   currentMeasure,
   currentChords,
   upcomingCue,
+  t,
 }) => {
   return (
     <footer
@@ -54,7 +57,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         <div className="shrink-0">
           <md-filled-button onClick={onTogglePlay} style={{ minWidth: '124px' }}>
             {isPlaying ? <Pause slot="icon" className="w-4 h-4" /> : <Play slot="icon" className="w-4 h-4" />}
-            <span>{isPlaying ? 'Tạm dừng' : 'Phát thử'}</span>
+            <span>{isPlaying ? t.pause : t.play}</span>
           </md-filled-button>
         </div>
 
@@ -94,7 +97,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <span className="opacity-70 mr-0.5">Pitch</span>
             <md-icon-button
               onClick={() => onChangeTranspose(Math.max(-12, transpose - 1))}
-              title="Giảm 1 nửa cung"
+              title={t.pitchDecrease}
             >
               <Minus className="w-3.5 h-3.5" />
             </md-icon-button>
@@ -103,7 +106,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             </span>
             <md-icon-button
               onClick={() => onChangeTranspose(Math.min(12, transpose + 1))}
-              title="Tăng 1 nửa cung"
+              title={t.pitchIncrease}
             >
               <Plus className="w-3.5 h-3.5" />
             </md-icon-button>
@@ -144,7 +147,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               color: 'var(--md-on-surface)',
             }}
           >
-            Ô {currentMeasure}
+            {t.measurePrefix} {currentMeasure}
           </span>
           <span
             className="font-mono-key text-xs font-bold px-3 py-1 rounded-full min-w-[90px] text-center"
@@ -158,7 +161,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 text-xs flex-1 min-w-0 overflow-hidden">
-          <span className="opacity-60 shrink-0">Sắp bấm:</span>
+          <span className="opacity-60 shrink-0">{t.nextCue}</span>
           {upcomingCue.map((k, i) => (
             <span
               key={i}

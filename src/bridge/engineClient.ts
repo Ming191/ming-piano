@@ -10,14 +10,20 @@ import type {
   MidiOutputInfo,
   PlayMode,
   SettingsPatch,
-  SongData,
+  SongSelectionPayload,
 } from '../types';
 
 export const engineClient = {
   getBootstrap: (): Promise<BootstrapPayload> => invoke('get_bootstrap'),
 
-  selectSong: (slug: string, layout: LayoutMode, mode: PlayMode): Promise<SongData> =>
+  selectSong: (slug: string, layout: LayoutMode, mode: PlayMode): Promise<SongSelectionPayload> =>
     invoke('select_song', { slug, layout, mode }),
+
+  saveCustomLyric: (
+    slug: string,
+    measureNum: number,
+    lyric: string,
+  ): Promise<Record<string, string>> => invoke('save_custom_lyric', { slug, measureNum, lyric }),
 
   importSongDialog: (): Promise<ImportSongResponse | null> => invoke('import_song_dialog'),
 

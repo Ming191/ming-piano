@@ -1,14 +1,9 @@
+use crate::db::{list_user_songs_from_db, load_user_song_variant_from_db};
 use crate::types::{LayoutMode, PlayMode, SongCatalogItem, SongData};
+use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
-
-pub fn user_songs_dir() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("ming-piano")
-        .join("songs")
-}
 
 pub fn resolve_data_dir(app: &AppHandle) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -30,19 +25,13 @@ pub fn resolve_data_dir(app: &AppHandle) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.join("songs.json").is_file())
 }
 
-pub fn load_catalog(data_dir: Option<&Path>, user_dir: &Path) -> Vec<SongCatalogItem> {
+pub fn load_catalog(data_dir: Option<&Path>, conn: &Connection) -> Vec<SongCatalogItem> {
     let mut list: Vec<SongCatalogItem> = data_dir
         .and_then(|d| fs::read_to_string(d.join("songs.json")).ok())
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
 
-    let user_cat: Vec<SongCatalogItem> = fs::read_to_string(user_dir.join("user_catalog.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
-
-    for mut item in user_cat {
-        item.is_custom = true;
+    for item in list_user_songs_from_db(conn) {
         list.retain(|x| x.slug != item.slug);
         list.push(item);
     }
@@ -51,11 +40,15 @@ pub fn load_catalog(data_dir: Option<&Path>, user_dir: &Path) -> Vec<SongCatalog
 
 pub fn load_song(
     data_dir: Option<&Path>,
-    user_dir: &Path,
+    conn: &Connection,
     slug: &str,
     layout: LayoutMode,
     mode: PlayMode,
 ) -> Result<SongData, String> {
+    if let Some(song) = load_user_song_variant_from_db(conn, slug, layout, mode)? {
+        return Ok(song);
+    }
+
     let layout_str = match layout {
         LayoutMode::Tkl => "tkl",
         LayoutMode::Full => "full",
@@ -66,15 +59,10 @@ pub fn load_song(
     };
     let filename = format!("{}_{}_{}.json", slug, layout_str, mode_str);
 
-    let user_path = user_dir.join(&filename);
-    let path = if user_path.is_file() {
-        user_path
-    } else if let Some(d) = data_dir {
-        d.join(&filename)
-    } else {
+    let Some(d) = data_dir else {
         return Err(format!("Song file not found: {}", filename));
     };
-
+    let path = d.join(&filename);
     let raw = fs::read_to_string(&path).map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
     let mut song: SongData = serde_json::from_str(&raw).map_err(|e| format!("Invalid JSON {}: {}", filename, e))?;
     song.notes.sort_by(|a, b| a.t_on.partial_cmp(&b.t_on).unwrap_or(std::cmp::Ordering::Equal));

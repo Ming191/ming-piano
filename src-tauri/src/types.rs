@@ -88,6 +88,8 @@ pub struct SongData {
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub dark: bool,
+    #[serde(default = "default_locale")]
+    pub locale: String,
     pub selected_slug: String,
     pub layout: LayoutMode,
     pub mode: PlayMode,
@@ -103,10 +105,15 @@ pub struct AppSettings {
     pub soundfont_path: Option<String>,
 }
 
+fn default_locale() -> String {
+    "vi".to_string()
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
             dark: false,
+            locale: "vi".to_string(),
             selected_slug: "camonnguoidathuccungtoi".to_string(),
             layout: LayoutMode::Tkl,
             mode: PlayMode::Full,
@@ -128,6 +135,7 @@ impl Default for AppSettings {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
     pub dark: Option<bool>,
+    pub locale: Option<String>,
     pub selected_slug: Option<String>,
     pub layout: Option<LayoutMode>,
     pub mode: Option<PlayMode>,
@@ -179,7 +187,15 @@ pub struct EngineSnapshot {
 pub struct ImportSongResponse {
     pub catalog: Vec<SongCatalogItem>,
     pub song: SongData,
+    pub custom_lyrics: HashMap<String, String>,
     pub slug: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SongSelectionPayload {
+    pub song: SongData,
+    pub custom_lyrics: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -196,6 +212,7 @@ pub struct BootstrapPayload {
     pub settings: AppSettings,
     pub catalog: Vec<SongCatalogItem>,
     pub song: Option<SongData>,
+    pub custom_lyrics: HashMap<String, String>,
     pub midi_outputs: Vec<MidiOutputInfo>,
     pub snapshot: EngineSnapshot,
 }

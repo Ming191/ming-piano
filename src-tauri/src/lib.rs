@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod db;
 mod engine;
 pub mod importer;
 mod keyhook;
@@ -7,11 +8,12 @@ mod settings;
 pub mod types;
 
 use engine::AppEngine;
+use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::State;
 use types::{
     AppSettings, BootstrapPayload, EngineSnapshot, ImportSongResponse, LayoutMode, MidiOutputInfo,
-    PlayMode, SettingsPatch, SongData,
+    PlayMode, SettingsPatch, SongSelectionPayload,
 };
 
 #[tauri::command]
@@ -25,9 +27,22 @@ async fn select_song(
     slug: String,
     layout: LayoutMode,
     mode: PlayMode,
-) -> Result<SongData, String> {
+) -> Result<SongSelectionPayload, String> {
     let eng = Arc::clone(&engine);
     tauri::async_runtime::spawn_blocking(move || eng.select_song(slug, layout, mode))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn save_custom_lyric(
+    engine: State<'_, Arc<AppEngine>>,
+    slug: String,
+    measure_num: u32,
+    lyric: String,
+) -> Result<HashMap<String, String>, String> {
+    let eng = Arc::clone(&engine);
+    tauri::async_runtime::spawn_blocking(move || eng.save_custom_lyric(slug, measure_num, lyric))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -137,6 +152,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_bootstrap,
             select_song,
+            save_custom_lyric,
             import_song_dialog,
             delete_song,
             update_settings,

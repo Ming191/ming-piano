@@ -1,20 +1,14 @@
+use crate::db::{load_settings_from_db, save_settings_to_db};
 use crate::types::{AppSettings, SettingsPatch};
-use std::fs;
-use std::path::PathBuf;
+use rusqlite::Connection;
 
-fn settings_file_path() -> PathBuf {
-    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join("ming-piano").join("settings.json")
-}
-
-pub fn load_settings() -> AppSettings {
-    let path = settings_file_path();
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return AppSettings::default();
-    };
-    let mut parsed: AppSettings = serde_json::from_str(&raw).unwrap_or_default();
+pub fn load_settings(conn: &Connection) -> AppSettings {
+    let mut parsed = load_settings_from_db(conn).unwrap_or_default();
     if parsed.selected_midi_id == "web" {
         parsed.selected_midi_id = "native".to_string();
+    }
+    if parsed.locale != "en" && parsed.locale != "vi" {
+        parsed.locale = "vi".to_string();
     }
     parsed.volume = parsed.volume.clamp(0.0, 1.0);
     parsed.speed = parsed.speed.clamp(0.25, 2.0);
@@ -22,19 +16,18 @@ pub fn load_settings() -> AppSettings {
     parsed
 }
 
-pub fn save_settings(settings: &AppSettings) {
-    let path = settings_file_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    if let Ok(json) = serde_json::to_string_pretty(settings) {
-        let _ = fs::write(path, json);
-    }
+pub fn save_settings(conn: &Connection, settings: &AppSettings) {
+    let _ = save_settings_to_db(conn, settings);
 }
 
-pub fn apply_patch(settings: &mut AppSettings, patch: SettingsPatch) {
+pub fn apply_patch(conn: &Connection, settings: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.dark {
         settings.dark = v;
+    }
+    if let Some(v) = patch.locale {
+        if v == "en" || v == "vi" {
+            settings.locale = v;
+        }
     }
     if let Some(v) = patch.selected_slug {
         settings.selected_slug = v;
@@ -75,5 +68,5 @@ pub fn apply_patch(settings: &mut AppSettings, patch: SettingsPatch) {
     if let Some(v) = patch.soundfont_path {
         settings.soundfont_path = v;
     }
-    save_settings(settings);
+    save_settings(conn, settings);
 }

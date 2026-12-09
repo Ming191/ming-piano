@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Copy, Trash2, X } from 'lucide-react';
 import { debugLog, type DebugLogEntry } from '../utils/debugLog';
+import type { I18nStrings } from '../i18n';
 
 interface DebugPanelProps {
   audioBackend: string;
   soundfontName: string | null;
   sustain: boolean;
+  t: I18nStrings;
   onClose: () => void;
 }
 
@@ -14,6 +16,7 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
   audioBackend,
   soundfontName,
   sustain,
+  t,
   onClose,
 }) => {
   const [entries, setEntries] = useState<DebugLogEntry[]>(() => debugLog.getEntries());
@@ -63,13 +66,13 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
         <div className="flex items-center gap-1.5">
           <md-outlined-button onClick={handleCopy}>
             <Copy slot="icon" className="w-3.5 h-3.5" />
-            {copied ? 'Đã copy' : 'Copy'}
+            {copied ? t.copied : t.copy}
           </md-outlined-button>
           <md-outlined-button onClick={() => debugLog.clear()}>
             <Trash2 slot="icon" className="w-3.5 h-3.5" />
-            Xóa
+            {t.clear}
           </md-outlined-button>
-          <md-icon-button onClick={onClose} title="Đóng">
+          <md-icon-button onClick={onClose} title={t.close}>
             <X className="w-4 h-4" />
           </md-icon-button>
         </div>
@@ -84,7 +87,7 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
       >
         {entries.length === 0 ? (
           <div className="opacity-50 py-2 text-center">
-            Chưa có log. Hãy bấm phím đàn hoặc nhấn Phát thử để theo dõi sự kiện...
+            {t.noLogs}
           </div>
         ) : (
           entries.map((e) => {

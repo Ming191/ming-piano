@@ -12,6 +12,7 @@ import { PianoWaterfall } from './components/PianoWaterfall';
 import { PlayerBar } from './components/PlayerBar';
 import { SettingsModal } from './components/SettingsModal';
 import { useKeyboardInput } from './hooks/useKeyboardInput';
+import { getStrings } from './i18n';
 import { debugLog } from './utils/debugLog';
 import { formatKeyLabel } from './utils/keyFormat';
 import type {
@@ -27,6 +28,7 @@ import type {
 
 const DEFAULT_SETTINGS: AppSettings = {
   dark: false,
+  locale: 'vi',
   selectedSlug: 'camonnguoidathuccungtoi',
   layout: 'tkl',
   mode: 'full',
@@ -61,6 +63,7 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [catalog, setCatalog] = useState<SongCatalogItem[]>([]);
   const [song, setSong] = useState<SongData | null>(null);
+  const [customLyrics, setCustomLyrics] = useState<Record<string, string>>({});
   const [midiOutputs, setMidiOutputs] = useState<MidiOutputInfo[]>([]);
   const [snapshot, setSnapshot] = useState<EngineSnapshot>(DEFAULT_SNAPSHOT);
   const [showDebug, setShowDebug] = useState(false);
@@ -106,6 +109,7 @@ export function App() {
       setSettings(boot.settings);
       setCatalog(boot.catalog);
       setSong(boot.song);
+      setCustomLyrics(boot.customLyrics);
       setMidiOutputs(boot.midiOutputs);
       setSnapshot(boot.snapshot);
     });
@@ -132,7 +136,13 @@ export function App() {
   const handleSelectSong = useCallback(
     (slug: string, layout: LayoutMode, mode: PlayMode) => {
       setSettings((prev) => ({ ...prev, selectedSlug: slug, layout, mode }));
-      void engineClient.selectSong(slug, layout, mode).then(setSong).catch(() => {});
+      void engineClient
+        .selectSong(slug, layout, mode)
+        .then((res) => {
+          setSong(res.song);
+          setCustomLyrics(res.customLyrics);
+        })
+        .catch(() => {});
     },
     [],
   );
@@ -159,6 +169,7 @@ export function App() {
         if (!res) return;
         setCatalog(res.catalog);
         setSong(res.song);
+        setCustomLyrics(res.customLyrics);
         setSettings((prev) => ({ ...prev, selectedSlug: res.slug }));
       })
       .catch(() => {});
@@ -170,10 +181,22 @@ export function App() {
       .then((res) => {
         setCatalog(res.catalog);
         setSong(res.song);
+        setCustomLyrics(res.customLyrics);
         setSettings((prev) => ({ ...prev, selectedSlug: res.slug }));
       })
       .catch(() => {});
   }, []);
+
+  const handleSaveCustomLyric = useCallback(
+    (measureNum: number, text: string) => {
+      const slug = settings.selectedSlug;
+      void engineClient
+        .saveCustomLyric(slug, measureNum, text)
+        .then(setCustomLyrics)
+        .catch(() => {});
+    },
+    [settings.selectedSlug],
+  );
 
   const combinedCodes = useMemo(() => {
     const set = new Set(snapshot.userCodes);
@@ -204,7 +227,11 @@ export function App() {
   }, [song, snapshot.currentMs]);
 
   const currentChords = song?.measureChords[String(snapshot.currentMeasure)] ?? [];
-  const currentLyric = song?.measureLyrics[String(snapshot.currentMeasure)] ?? '';
+  const currentLyric =
+    customLyrics[String(snapshot.currentMeasure)] ??
+    song?.measureLyrics[String(snapshot.currentMeasure)] ??
+    '';
+  const t = getStrings(settings.locale);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -234,11 +261,14 @@ export function App() {
           onOpenSettings={() => setShowSettings(true)}
           dark={settings.dark}
           onToggleDark={() => patchSettings({ dark: !settings.dark })}
+          t={t}
         />
 
         <SettingsModal
           open={showSettings}
           onClose={() => setShowSettings(false)}
+          locale={settings.locale}
+          onChangeLocale={(locale) => patchSettings({ locale })}
           layout={settings.layout}
           onChangeLayout={(layout) => handleSelectSong(settings.selectedSlug, layout, settings.mode)}
           mode={settings.mode}
@@ -255,6 +285,7 @@ export function App() {
           onToggleDebug={() => setShowDebug((v) => !v)}
           soundfontPath={settings.soundfontPath}
           onLoadSoundfont={handleLoadSoundfont}
+          t={t}
         />
 
         <AnimatePresence>
@@ -264,6 +295,7 @@ export function App() {
                 audioBackend={snapshot.audioBackend}
                 soundfontName={snapshot.soundfontName}
                 sustain={snapshot.sustain}
+                t={t}
                 onClose={() => setShowDebug(false)}
               />
             </div>
@@ -330,7 +362,7 @@ export function App() {
               <div className="flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2">
                   <Keyboard className="w-4 h-4 opacity-70" />
-                  <h2 className="text-sm font-bold">Ô nhịp & Lời bài hát</h2>
+                  <h2 className="text-sm font-bold">{t.measurePanelTitle}</h2>
                   <span
                     className="text-[10px] font-bold px-2 py-0.5 rounded-full"
                     style={{
@@ -353,11 +385,14 @@ export function App() {
               </div>
               <MeasureGuide
                 song={song}
+                customLyrics={customLyrics}
                 currentMeasure={snapshot.currentMeasure}
                 isPlaying={snapshot.isPlaying}
                 showNoteNames={settings.showNoteNames}
                 showLyrics={settings.showLyrics}
+                measurePrefix={t.measurePrefix}
                 onJumpToMs={(ms) => void engineClient.seekMs(ms)}
+                onSaveCustomLyric={handleSaveCustomLyric}
               />
             </aside>
           )}
@@ -379,6 +414,7 @@ export function App() {
           currentMeasure={snapshot.currentMeasure}
           currentChords={currentChords}
           upcomingCue={upcomingCue}
+          t={t}
         />
       </div>
     </MotionConfig>

@@ -3,13 +3,14 @@ mod keymap;
 mod midi;
 mod musicxml;
 
+use crate::db::{delete_user_song_from_db, save_user_song_to_db};
 use crate::types::{LayoutMode, PlayMode, SongCatalogItem, SongData, SongVariant};
 use eop::EopParser;
 use keymap::build_song_variant;
 use midi::MidiParser;
 use musicxml::MusicXmlParser;
+use rusqlite::Connection;
 use std::collections::HashMap;
-use std::fs;
 use std::path::Path;
 
 #[derive(Clone, Debug)]
@@ -65,9 +66,9 @@ fn slugify(s: &str) -> String {
     }
 }
 
-pub fn import_score_file(
+pub fn import_score_file_to_db(
     source_path: &Path,
-    user_songs_dir: &Path,
+    conn: &mut Connection,
 ) -> Result<(SongCatalogItem, Vec<SongData>), String> {
     let ext = source_path
         .extension()
@@ -82,7 +83,6 @@ pub fn import_score_file(
         return Err("No playable notes found in file".to_string());
     }
 
-    fs::create_dir_all(user_songs_dir).map_err(|e| e.to_string())?;
     let slug = slugify(&raw.title);
     let mut variants = Vec::new();
     let mut songs = Vec::new();
@@ -98,14 +98,10 @@ pub fn import_score_file(
                 PlayMode::Full => "full",
                 PlayMode::Accomp => "accomp",
             };
-            let fname = format!("{}_{}_{}.json", slug, layout_str, mode_str);
-            let out_path = user_songs_dir.join(&fname);
-            let json = serde_json::to_string(&song).map_err(|e| e.to_string())?;
-            fs::write(out_path, json).map_err(|e| e.to_string())?;
             variants.push(SongVariant {
                 layout,
                 mode,
-                file: format!("user/{}", fname),
+                file: format!("sqlite://{}_{}_{}", slug, layout_str, mode_str),
                 note_count: song.notes.len(),
             });
             songs.push(song);
@@ -113,47 +109,16 @@ pub fn import_score_file(
     }
 
     let catalog_item = SongCatalogItem {
-        slug: slug.clone(),
+        slug,
         title: raw.title,
         is_custom: true,
         variants,
     };
 
-    let cat_path = user_songs_dir.join("user_catalog.json");
-    let mut user_cat: Vec<SongCatalogItem> = fs::read_to_string(&cat_path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    user_cat.retain(|c| c.slug != slug);
-    user_cat.push(catalog_item.clone());
-    if let Ok(cat_json) = serde_json::to_string_pretty(&user_cat) {
-        let _ = fs::write(cat_path, cat_json);
-    }
-
+    save_user_song_to_db(conn, &catalog_item, &songs)?;
     Ok((catalog_item, songs))
 }
 
-pub fn delete_user_song(slug: &str, user_songs_dir: &Path) -> Result<(), String> {
-    let cat_path = user_songs_dir.join("user_catalog.json");
-    let mut user_cat: Vec<SongCatalogItem> = fs::read_to_string(&cat_path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-
-    let prev_len = user_cat.len();
-    user_cat.retain(|c| c.slug != slug);
-    if user_cat.len() == prev_len {
-        return Err("Bài hát mặc định không thể xóa".to_string());
-    }
-
-    for layout in ["tkl", "full"] {
-        for mode in ["full", "accomp"] {
-            let p = user_songs_dir.join(format!("{}_{}_{}.json", slug, layout, mode));
-            let _ = fs::remove_file(p);
-        }
-    }
-
-    let cat_json = serde_json::to_string_pretty(&user_cat).map_err(|e| e.to_string())?;
-    fs::write(cat_path, cat_json).map_err(|e| e.to_string())?;
-    Ok(())
+pub fn delete_user_song(slug: &str, conn: &Connection) -> Result<(), String> {
+    delete_user_song_from_db(conn, slug)
 }

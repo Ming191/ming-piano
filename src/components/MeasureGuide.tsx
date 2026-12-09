@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Play } from 'lucide-react';
 import type { ScoreNote, SongData } from '../types';
 
@@ -18,6 +18,7 @@ interface MeasureRowProps {
   isPlaying: boolean;
   showNoteNames: boolean;
   showLyrics: boolean;
+  measurePrefix: string;
   listRef: React.RefObject<HTMLDivElement | null>;
   onJumpToMs: (ms: number) => void;
   onLyricEdit: (mNum: number, text: string) => void;
@@ -34,6 +35,7 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
     isPlaying,
     showNoteNames,
     showLyrics,
+    measurePrefix,
     listRef,
     onJumpToMs,
     onLyricEdit,
@@ -77,7 +79,7 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
             title={`Phát từ ô nhịp ${mNum}`}
           >
             <Play className="w-3 h-3" />
-            Ô {mNum}
+            {measurePrefix} {mNum}
           </button>
           {chords.length > 0 && (
             <span
@@ -159,27 +161,29 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
 
 interface MeasureGuideProps {
   song: SongData;
+  customLyrics: Record<string, string>;
   currentMeasure: number;
   isPlaying: boolean;
   showNoteNames: boolean;
   showLyrics: boolean;
+  measurePrefix: string;
   onJumpToMs: (ms: number) => void;
+  onSaveCustomLyric: (measureNum: number, text: string) => void;
 }
 
 export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
-  ({ song, currentMeasure, isPlaying, showNoteNames, showLyrics, onJumpToMs }) => {
-    const storageKey = `eop_web_lyrics::${song.title}`;
-    const [customLyrics, setCustomLyrics] = useState<Record<string, string>>({});
+  ({
+    song,
+    customLyrics,
+    currentMeasure,
+    isPlaying,
+    showNoteNames,
+    showLyrics,
+    measurePrefix,
+    onJumpToMs,
+    onSaveCustomLyric,
+  }) => {
     const listRef = useRef<HTMLDivElement | null>(null);
-
-    useEffect(() => {
-      try {
-        const raw = localStorage.getItem(storageKey);
-        setCustomLyrics(raw ? JSON.parse(raw) : {});
-      } catch {
-        setCustomLyrics({});
-      }
-    }, [storageKey]);
 
     const measures = useMemo(() => {
       const byMeasure = new Map<number, ScoreNote[]>();
@@ -213,24 +217,6 @@ export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
         });
     }, [song.notes]);
 
-    const handleLyricEdit = React.useCallback(
-      (mNum: number, text: string) => {
-        setCustomLyrics((prev) => {
-          const next = { ...prev };
-          const trimmed = text.trim();
-          if (trimmed) next[String(mNum)] = trimmed;
-          else delete next[String(mNum)];
-          try {
-            localStorage.setItem(storageKey, JSON.stringify(next));
-          } catch {
-            // ignore
-          }
-          return next;
-        });
-      },
-      [storageKey]
-    );
-
     return (
       <div ref={listRef} className="flex flex-col gap-2.5 flex-1 min-h-0 overflow-y-auto pr-1">
         {measures.map(({ mNum, mStart, cols }) => (
@@ -245,9 +231,10 @@ export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
             isPlaying={isPlaying}
             showNoteNames={showNoteNames}
             showLyrics={showLyrics}
+            measurePrefix={measurePrefix}
             listRef={listRef}
             onJumpToMs={onJumpToMs}
-            onLyricEdit={handleLyricEdit}
+            onLyricEdit={onSaveCustomLyric}
           />
         ))}
       </div>
