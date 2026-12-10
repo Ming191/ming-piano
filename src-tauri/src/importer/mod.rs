@@ -10,7 +10,7 @@ use keymap::build_song_variant;
 use midi::MidiParser;
 use musicxml::MusicXmlParser;
 use rusqlite::Connection;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 #[derive(Clone, Debug)]
@@ -69,6 +69,7 @@ fn slugify(s: &str) -> String {
 pub fn import_score_file_to_db(
     source_path: &Path,
     conn: &mut Connection,
+    reserved: &[SongCatalogItem],
 ) -> Result<(SongCatalogItem, Vec<SongData>), String> {
     let ext = source_path
         .extension()
@@ -83,7 +84,25 @@ pub fn import_score_file_to_db(
         return Err("No playable notes found in file".to_string());
     }
 
-    let slug = slugify(&raw.title);
+    let base_slug = slugify(&raw.title);
+    let mut occupied: HashSet<String> = reserved.iter().map(|item| item.slug.clone()).collect();
+    {
+        let mut stmt = conn
+            .prepare("SELECT slug FROM user_songs")
+            .map_err(|e| e.to_string())?;
+        for row in stmt
+            .query_map([], |row| row.get(0))
+            .map_err(|e| e.to_string())?
+        {
+            occupied.insert(row.map_err(|e| e.to_string())?);
+        }
+    }
+    let mut slug = base_slug.clone();
+    let mut suffix = 2;
+    while occupied.contains(&slug) {
+        slug = format!("{base_slug}_{suffix}");
+        suffix += 1;
+    }
     let mut variants = Vec::new();
     let mut songs = Vec::new();
 

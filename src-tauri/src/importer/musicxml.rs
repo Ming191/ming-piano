@@ -27,7 +27,8 @@ fn pitch_to_midi(step: &str, alter: i32, octave: i32) -> Option<u8> {
 impl ScoreParser for MusicXmlParser {
     fn parse(&self, path: &Path) -> Result<RawScore, String> {
         let xml_text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-        let doc = roxmltree::Document::parse(&xml_text).map_err(|e| format!("Invalid XML: {}", e))?;
+        let doc =
+            roxmltree::Document::parse(&xml_text).map_err(|e| format!("Invalid XML: {}", e))?;
 
         let mut title = path
             .file_stem()
@@ -43,36 +44,60 @@ impl ScoreParser for MusicXmlParser {
             }
         }
 
-        let mut bpm = 120.0_f64;
         let mut ts = [4_u32, 4_u32];
-        let mut divisions = 1.0_f64;
-        let mut cur_ms = 2000.0_f64;
+        let mut tempos = vec![(0.0_f64, 120.0_f64)];
         let mut raw_notes: Vec<RawNote> = Vec::new();
         let mut measure_chords: HashMap<String, Vec<String>> = HashMap::new();
         let mut measure_lyrics: BTreeMap<u32, Vec<String>> = BTreeMap::new();
 
-        if let Some(part) = doc.descendants().find(|n| n.has_tag_name("part")) {
+        let parts: Vec<_> = doc
+            .root_element()
+            .children()
+            .filter(|n| n.has_tag_name("part"))
+            .collect();
+        let two_single_staff_parts = parts.len() == 2
+            && parts.iter().all(|part| {
+                !part.descendants().any(|n| {
+                    (n.has_tag_name("staff") || n.has_tag_name("staves"))
+                        && n.text()
+                            .and_then(|s| s.trim().parse::<u32>().ok())
+                            .unwrap_or(1)
+                            > 1
+                })
+            });
+        for (part_index, part) in parts.iter().enumerate() {
+            let mut divisions = 1.0_f64;
+            let mut measure_start = 0.0_f64;
             for measure in part.children().filter(|n| n.has_tag_name("measure")) {
                 let m_num: u32 = measure
                     .attribute("number")
                     .and_then(|s| s.parse().ok())
                     .unwrap_or(1);
 
-                let measure_start_ms = cur_ms;
-                let mut cursor_ms = measure_start_ms;
-                let mut last_note_start_ms = measure_start_ms;
-                let mut max_measure_ms = measure_start_ms;
+                let mut cursor = measure_start;
+                let mut last_note_start = measure_start;
+                let mut measure_end = measure_start;
 
                 for child in measure.children() {
                     if child.has_tag_name("attributes") {
                         for attr in child.children() {
                             if attr.has_tag_name("divisions") {
-                                if let Some(d) = attr.text().and_then(|s| s.trim().parse::<f64>().ok()) {
+                                if let Some(d) =
+                                    attr.text().and_then(|s| s.trim().parse::<f64>().ok())
+                                {
                                     divisions = d.max(1.0);
                                 }
                             } else if attr.has_tag_name("time") {
-                                let beats = attr.children().find(|c| c.has_tag_name("beats")).and_then(|c| c.text()).and_then(|s| s.trim().parse::<u32>().ok());
-                                let beat_type = attr.children().find(|c| c.has_tag_name("beat-type")).and_then(|c| c.text()).and_then(|s| s.trim().parse::<u32>().ok());
+                                let beats = attr
+                                    .children()
+                                    .find(|c| c.has_tag_name("beats"))
+                                    .and_then(|c| c.text())
+                                    .and_then(|s| s.trim().parse::<u32>().ok());
+                                let beat_type = attr
+                                    .children()
+                                    .find(|c| c.has_tag_name("beat-type"))
+                                    .and_then(|c| c.text())
+                                    .and_then(|s| s.trim().parse::<u32>().ok());
                                 if let (Some(b), Some(bt)) = (beats, beat_type) {
                                     ts = [b, bt];
                                 }
@@ -81,9 +106,18 @@ impl ScoreParser for MusicXmlParser {
                     } else if child.has_tag_name("direction") {
                         for d in child.descendants() {
                             if d.has_tag_name("sound") {
-                                if let Some(t) = d.attribute("tempo").and_then(|s| s.parse::<f64>().ok()) {
-                                    if t > 10.0 {
-                                        bpm = t;
+                                if let Some(t) =
+                                    d.attribute("tempo").and_then(|s| s.parse::<f64>().ok())
+                                {
+                                    if t.is_finite() && t > 10.0 {
+                                        let offset = child
+                                            .children()
+                                            .find(|n| n.has_tag_name("offset"))
+                                            .and_then(|n| n.text())
+                                            .and_then(|s| s.trim().parse::<f64>().ok())
+                                            .filter(|n| n.is_finite())
+                                            .unwrap_or(0.0);
+                                        tempos.push(((cursor + offset / divisions).max(0.0), t));
                                     }
                                 }
                             }
@@ -106,23 +140,39 @@ impl ScoreParser for MusicXmlParser {
                                 .push(format!("{}{}", root, kind));
                         }
                     } else if child.has_tag_name("backup") {
-                        let dur = child.children().find(|c| c.has_tag_name("duration")).and_then(|c| c.text()).and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
-                        let dur_ms = (dur / divisions) * (60_000.0 / bpm);
-                        cursor_ms = (cursor_ms - dur_ms).max(measure_start_ms);
+                        let dur = child
+                            .children()
+                            .find(|c| c.has_tag_name("duration"))
+                            .and_then(|c| c.text())
+                            .and_then(|s| s.trim().parse::<f64>().ok())
+                            .unwrap_or(0.0);
+                        cursor = (cursor - dur / divisions).max(measure_start);
                     } else if child.has_tag_name("forward") {
-                        let dur = child.children().find(|c| c.has_tag_name("duration")).and_then(|c| c.text()).and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
-                        let dur_ms = (dur / divisions) * (60_000.0 / bpm);
-                        cursor_ms += dur_ms;
-                        if cursor_ms > max_measure_ms {
-                            max_measure_ms = cursor_ms;
-                        }
+                        let dur = child
+                            .children()
+                            .find(|c| c.has_tag_name("duration"))
+                            .and_then(|c| c.text())
+                            .and_then(|s| s.trim().parse::<f64>().ok())
+                            .unwrap_or(0.0);
+                        cursor += dur / divisions;
+                        measure_end = measure_end.max(cursor);
                     } else if child.has_tag_name("note") {
                         let is_chord = child.children().any(|c| c.has_tag_name("chord"));
                         let is_rest = child.children().any(|c| c.has_tag_name("rest"));
-                        let dur = child.children().find(|c| c.has_tag_name("duration")).and_then(|c| c.text()).and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(divisions);
-                        let dur_ms = ((dur / divisions) * (60_000.0 / bpm)).max(40.0);
-                        let start_ms = if is_chord { last_note_start_ms } else { cursor_ms };
-                        let staff: u32 = child.children().find(|c| c.has_tag_name("staff")).and_then(|c| c.text()).and_then(|s| s.trim().parse().ok()).unwrap_or(1);
+                        let dur = child
+                            .children()
+                            .find(|c| c.has_tag_name("duration"))
+                            .and_then(|c| c.text())
+                            .and_then(|s| s.trim().parse::<f64>().ok())
+                            .unwrap_or(divisions);
+                        let start = if is_chord { last_note_start } else { cursor };
+                        let end = start + (dur / divisions).max(0.0);
+                        let staff: u32 = child
+                            .children()
+                            .find(|c| c.has_tag_name("staff"))
+                            .and_then(|c| c.text())
+                            .and_then(|s| s.trim().parse().ok())
+                            .unwrap_or(1);
 
                         let lyric = child
                             .children()
@@ -137,15 +187,38 @@ impl ScoreParser for MusicXmlParser {
                         }
 
                         if !is_rest {
-                            if let Some(pitch) = child.children().find(|c| c.has_tag_name("pitch")) {
-                                let step = pitch.children().find(|c| c.has_tag_name("step")).and_then(|c| c.text()).unwrap_or("C").trim();
-                                let alter = pitch.children().find(|c| c.has_tag_name("alter")).and_then(|c| c.text()).and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0);
-                                let octave = pitch.children().find(|c| c.has_tag_name("octave")).and_then(|c| c.text()).and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(4);
+                            if let Some(pitch) = child.children().find(|c| c.has_tag_name("pitch"))
+                            {
+                                let step = pitch
+                                    .children()
+                                    .find(|c| c.has_tag_name("step"))
+                                    .and_then(|c| c.text())
+                                    .unwrap_or("C")
+                                    .trim();
+                                let alter = pitch
+                                    .children()
+                                    .find(|c| c.has_tag_name("alter"))
+                                    .and_then(|c| c.text())
+                                    .and_then(|s| s.trim().parse::<i32>().ok())
+                                    .unwrap_or(0);
+                                let octave = pitch
+                                    .children()
+                                    .find(|c| c.has_tag_name("octave"))
+                                    .and_then(|c| c.text())
+                                    .and_then(|s| s.trim().parse::<i32>().ok())
+                                    .unwrap_or(4);
                                 if let Some(midi) = pitch_to_midi(step, alter, octave) {
-                                    let hand = if staff >= 2 { 1 } else { 0 };
+                                    // shortcut: two single-staff parts use score order for hands; use instrument metadata when more mappings are needed.
+                                    let hand = if staff >= 2
+                                        || (two_single_staff_parts && part_index == 1)
+                                    {
+                                        1
+                                    } else {
+                                        0
+                                    };
                                     raw_notes.push(RawNote {
-                                        t_on: start_ms,
-                                        t_off: start_ms + dur_ms,
+                                        t_on: start,
+                                        t_off: end,
                                         midi,
                                         hand,
                                         vel: if hand == 0 { 60 } else { 40 },
@@ -157,17 +230,34 @@ impl ScoreParser for MusicXmlParser {
                         }
 
                         if !is_chord {
-                            last_note_start_ms = start_ms;
-                            cursor_ms = start_ms + dur_ms;
-                            if cursor_ms > max_measure_ms {
-                                max_measure_ms = cursor_ms;
-                            }
+                            last_note_start = start;
+                            cursor = end;
                         }
+                        measure_end = measure_end.max(end);
                     }
                 }
-                cur_ms = max_measure_ms;
+                measure_start = measure_end;
             }
         }
+
+        tempos.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut elapsed = 2000.0;
+        let mut timeline = vec![(0.0, elapsed, 120.0)];
+        for (beat, bpm) in tempos.into_iter().skip(1) {
+            let (prev_beat, _, prev_bpm) = timeline[timeline.len() - 1];
+            elapsed += (beat - prev_beat) * 60_000.0 / prev_bpm;
+            timeline.push((beat, elapsed, bpm));
+        }
+        let to_ms = |beat: f64| {
+            let idx = timeline.partition_point(|&(start, _, _)| start <= beat);
+            let (start, ms, bpm) = timeline[idx.saturating_sub(1)];
+            ms + (beat - start) * 60_000.0 / bpm
+        };
+        for note in &mut raw_notes {
+            note.t_on = to_ms(note.t_on);
+            note.t_off = to_ms(note.t_off).max(note.t_on + 40.0);
+        }
+        let bpm = timeline[timeline.len() - 1].2;
 
         let lyrics_map: HashMap<String, String> = measure_lyrics
             .into_iter()

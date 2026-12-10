@@ -16,11 +16,12 @@ pub fn load_settings(conn: &Connection) -> AppSettings {
     parsed
 }
 
-pub fn save_settings(conn: &Connection, settings: &AppSettings) {
-    let _ = save_settings_to_db(conn, settings);
-}
-
-pub fn apply_patch(conn: &Connection, settings: &mut AppSettings, patch: SettingsPatch) {
+pub fn apply_patch(
+    conn: &Connection,
+    current: &mut AppSettings,
+    patch: SettingsPatch,
+) -> Result<(), String> {
+    let mut settings = current.clone();
     if let Some(v) = patch.dark {
         settings.dark = v;
     }
@@ -68,5 +69,7 @@ pub fn apply_patch(conn: &Connection, settings: &mut AppSettings, patch: Setting
     if let Some(v) = patch.soundfont_path {
         settings.soundfont_path = v;
     }
-    save_settings(conn, settings);
+    save_settings_to_db(conn, &settings)?;
+    *current = settings;
+    Ok(())
 }

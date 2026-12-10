@@ -50,6 +50,7 @@ interface PianoWaterfallProps {
   transpose: number;
   isPlaying: boolean;
   getPlaybackMs: () => number;
+  pausedPosition: number;
   startMidi?: number;
   endMidi?: number;
   lookaheadMs?: number;
@@ -61,6 +62,7 @@ export const PianoWaterfall: React.FC<PianoWaterfallProps> = React.memo(
     transpose,
     isPlaying,
     getPlaybackMs,
+    pausedPosition,
     startMidi = 36,
     endMidi = 96,
     lookaheadMs = 2600,
@@ -69,6 +71,7 @@ export const PianoWaterfall: React.FC<PianoWaterfallProps> = React.memo(
     const particlesRef = useRef<Particle[]>([]);
     const triggeredSetRef = useRef<Set<number>>(new Set());
     const lastMsRef = useRef<number>(0);
+    const pausedMs = isPlaying ? null : pausedPosition;
 
     const geometries = useMemo(() => buildKeyGeometries(startMidi, endMidi), [startMidi, endMidi]);
     const cOctaves = useMemo(() => {
@@ -104,7 +107,7 @@ export const PianoWaterfall: React.FC<PianoWaterfallProps> = React.memo(
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        const nowMs = getPlaybackMs();
+        const nowMs = pausedMs ?? getPlaybackMs();
         if (nowMs < lastMsRef.current - 120) {
           triggeredSetRef.current.clear();
         }
@@ -269,13 +272,10 @@ export const PianoWaterfall: React.FC<PianoWaterfallProps> = React.memo(
       };
 
       draw();
-      if (isPlaying) {
-        rafId = requestAnimationFrame(draw);
-      }
       return () => {
         if (rafId) cancelAnimationFrame(rafId);
       };
-    }, [notes, transpose, isPlaying, getPlaybackMs, geometries, cOctaves, startMidi, endMidi, lookaheadMs]);
+    }, [notes, transpose, isPlaying, getPlaybackMs, pausedMs, geometries, cOctaves, startMidi, endMidi, lookaheadMs]);
 
     return (
       <div

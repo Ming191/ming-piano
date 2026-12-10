@@ -1,0 +1,79 @@
+<!doctype html>
+<!-- Run npm run dev, open /tests/playback.html, and check that result is PASS. -->
+<meta charset="utf-8">
+<title>Playback regression checks</title>
+<div id="root"></div>
+<pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { useKeyboardInput } from '/src/hooks/useKeyboardInput.ts';
+import { engineClient } from '/src/bridge/engineClient.ts';
+import { PianoKeys } from '/src/components/PianoKeys.tsx';
+import { PianoWaterfall } from '/src/components/PianoWaterfall.tsx';
+const failures = [], calls = [];
+const check = (condition, name) => { if (!condition) failures.push(name); };
+engineClient.pcKeyDown = code => calls.push(['down', code]);
+engineClient.pcKeyUp = code => calls.push(['up', code]);
+const frames = new Map(); let nextFrame = 0;
+window.requestAnimationFrame = cb => { frames.set(++nextFrame, cb); return nextFrame; };
+window.cancelAnimationFrame = id => frames.delete(id);
+const root = createRoot(document.getElementById('root'));
+function Keyboard() {
+  useKeyboardInput();
+  return React.createElement(React.Fragment, null,
+    React.createElement('button', { id: 'control' }, 'Settings'),
+    React.createElement('div', { id: 'stage', tabIndex: 0, 'data-piano-stage': '' }, 'Piano'));
+}
+flushSync(() => root.render(React.createElement(Keyboard)));
+const control = document.getElementById('control');
+const stage = document.getElementById('stage');
+function tab(target, type, shiftKey = false) {
+  return !target.dispatchEvent(new KeyboardEvent(type, { code: 'Tab', key: 'Tab', bubbles: true, cancelable: true, shiftKey }));
+}
+control.focus();
+check(!tab(control, 'keydown'), 'Tab navigates from settings');
+check(!tab(control, 'keyup'), 'navigation keyup passes');
+check(calls.length === 0, 'navigation does not invoke engine');
+stage.focus();
+check(tab(stage, 'keydown'), 'Tab plays when piano stage has focus');
+control.focus();
+check(tab(control, 'keyup'), 'Tab note releases after focus changes');
+check(JSON.stringify(calls.splice(0)) === JSON.stringify([['down','Tab'],['up','Tab']]), 'Tab note on/off still work');
+stage.focus();
+check(!tab(stage, 'keydown', true), 'Shift+Tab can leave piano stage');
+check(!tab(stage, 'keyup', true), 'Shift+Tab keyup passes');
+for (const code of ['ArrowLeft', 'Space']) for (const type of ['keydown', 'keyup']) {
+  const e = new KeyboardEvent(type, { code, bubbles: true, cancelable: true }); window.dispatchEvent(e);
+  check(e.defaultPrevented, `${code} ${type} prevented`);
+}
+check(JSON.stringify(calls) === JSON.stringify([['down','ArrowLeft'],['up','ArrowLeft'],['down','Space'],['up','Space']]), 'arrow and space mapping');
+const notes = [];
+flushSync(() => root.render(React.createElement(PianoKeys, {startMidi:60,endMidi:62,activeMidis:new Map(),keymap:{},showKeyLabels:false,onNoteOn:m => notes.push(['on',m]),onNoteOff:m => notes.push(['off',m])})));
+const black = document.querySelector('[title="C#4"]');
+black.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
+black.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
+const white = [...document.querySelectorAll('#root span')].find(e => e.textContent === 'D4').parentElement;
+white.dispatchEvent(new PointerEvent('pointerover', {bubbles:true}));
+check(JSON.stringify(notes) === JSON.stringify([['on',61],['off',61]]), 'black release does not start stray white note');
+let position = 0; const getPlaybackMs = () => position;
+const score = [{midi:60,tOn:1000,tOff:1200,hand:0}];
+const render = (playing, pausedPosition) => flushSync(() => root.render(React.createElement(PianoWaterfall, {notes:score,transpose:0,isPlaying:playing,getPlaybackMs,pausedPosition,startMidi:60,endMidi:62})));
+render(true, 0);
+check(frames.size === 1, 'one RAF while playing');
+render(false, 500);
+check(frames.size === 0, 'pause cancels RAF');
+const canvas = document.querySelector('canvas');
+const before = canvas.toDataURL();
+render(false, 900);
+check(canvas.toDataURL() !== before, 'paused seek redraws explicit position');
+check(frames.size === 0, 'paused seek schedules no RAF');
+render(true, 900);
+check(frames.size === 1, 'resume starts one RAF');
+render(true, 1000);
+check(frames.size === 1, 'playing snapshot does not restart RAF');
+root.unmount();
+check(frames.size === 0, 'unmount cancels RAF');
+document.getElementById('result').textContent = failures.length ? 'FAIL: ' + failures.join('; ') : 'PASS';
+</script>
