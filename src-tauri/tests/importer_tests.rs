@@ -13,7 +13,7 @@ fn imports_saves_lyrics_and_deletes_in_sqlite() {
     let xml_path = Path::new(r"e:\eop\congidephon.musicxml");
     if xml_path.is_file() {
         let (cat, songs) =
-            import_score_file_to_db(xml_path, &mut conn).expect("MusicXML import failed");
+            import_score_file_to_db(xml_path, &mut conn, &[]).expect("MusicXML import failed");
         assert_eq!(songs.len(), 4);
         assert!(!songs[0].notes.is_empty());
         assert!(cat.is_custom);
@@ -28,14 +28,14 @@ fn imports_saves_lyrics_and_deletes_in_sqlite() {
 
     let mid_path = Path::new(r"e:\eop\D B_o Thi Tit H_m Nay M_a - Grey D  quynhon20.mid");
     if mid_path.is_file() {
-        let (_, songs) = import_score_file_to_db(mid_path, &mut conn).expect("MIDI import failed");
+        let (_, songs) = import_score_file_to_db(mid_path, &mut conn, &[]).expect("MIDI import failed");
         assert_eq!(songs.len(), 4);
         assert!(!songs[0].notes.is_empty());
     }
 
     let eop_path = Path::new(r"e:\eop\OpenPiano\Dont-Panic-Cun-Kou-Wu-Lao-Er.eop");
     if eop_path.is_file() {
-        let (_, songs) = import_score_file_to_db(eop_path, &mut conn).expect("EOP import failed");
+        let (_, songs) = import_score_file_to_db(eop_path, &mut conn, &[]).expect("EOP import failed");
         assert_eq!(songs.len(), 4);
         assert!(!songs[0].notes.is_empty());
     }
@@ -45,7 +45,7 @@ fn imports_saves_lyrics_and_deletes_in_sqlite() {
     );
     if db_major_mid.is_file() {
         let (_, songs) =
-            import_score_file_to_db(db_major_mid, &mut conn).expect("Db major MIDI import failed");
+            import_score_file_to_db(db_major_mid, &mut conn, &[]).expect("Db major MIDI import failed");
         let tkl_full = &songs[0];
         assert!(tkl_full.notes.iter().all(|n| n.scancode != 0));
     }

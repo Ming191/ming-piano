@@ -16,27 +16,40 @@ function isTextEditable(e: KeyboardEvent): boolean {
 
 export function useKeyboardInput() {
   useEffect(() => {
+    let tabNoteDown = false;
+    const releaseTab = () => {
+      if (!tabNoteDown) return;
+      tabNoteDown = false;
+      void engineClient.pcKeyUp('Tab');
+    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTextEditable(e)) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTextEditable(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'Tab' && (e.shiftKey || !(e.target instanceof HTMLElement && e.target.hasAttribute('data-piano-stage')))) return;
 
-      // Always prevent WebView / slider default actions (PageUp, PageDown, Home, End, Arrows, Space, Tab)
       e.preventDefault();
       if (e.repeat) return;
+      if (e.code === 'Tab') tabNoteDown = true;
       void engineClient.pcKeyDown(e.code);
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      if (isTextEditable(e)) return;
-      e.preventDefault();
-      void engineClient.pcKeyUp(e.code);
+      if (e.code === 'Tab') {
+        if (tabNoteDown) e.preventDefault();
+        releaseTab();
+      } else if (!isTextEditable(e)) {
+        e.preventDefault();
+        void engineClient.pcKeyUp(e.code);
+      }
     };
 
     window.addEventListener('keydown', onKeyDown, { capture: true });
     window.addEventListener('keyup', onKeyUp, { capture: true });
+    window.addEventListener('blur', releaseTab);
     return () => {
       window.removeEventListener('keydown', onKeyDown, { capture: true });
       window.removeEventListener('keyup', onKeyUp, { capture: true });
+      window.removeEventListener('blur', releaseTab);
+      releaseTab();
     };
   }, []);
 }

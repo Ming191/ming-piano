@@ -56,7 +56,7 @@ impl SongLibrary {
         layout: LayoutMode,
         mode: PlayMode,
     ) -> Result<(SongCatalogItem, SongData), String> {
-        let (item, _) = import_score_file_to_db(source_path, conn)?;
+        let (item, _) = import_score_file_to_db(source_path, conn, &self.catalog)?;
         self.refresh_catalog(conn);
         let song = self.load_variant(conn, &item.slug, layout, mode)?;
         self.active_song = Some(song.clone());

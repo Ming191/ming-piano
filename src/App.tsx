@@ -12,7 +12,7 @@ import { PianoWaterfall } from './components/PianoWaterfall';
 import { PlayerBar } from './components/PlayerBar';
 import { SettingsModal } from './components/SettingsModal';
 import { useKeyboardInput } from './hooks/useKeyboardInput';
-import { getStrings } from './i18n';
+import { getStrings, type I18nStrings } from './i18n';
 import { debugLog } from './utils/debugLog';
 import { formatKeyLabel } from './utils/keyFormat';
 import type {
@@ -69,6 +69,8 @@ export function App() {
   const [snapshot, setSnapshot] = useState<EngineSnapshot>(DEFAULT_SNAPSHOT);
   const [showDebug, setShowDebug] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [notice, setNotice] = useState<{ key: keyof I18nStrings; detail: string } | null>(null);
+  const settingsWrites = useRef(Promise.resolve());
   const lastSeqRef = useRef(0);
 
   const applySnapshot = useCallback((snap: EngineSnapshot) => {
@@ -119,6 +121,7 @@ export function App() {
       setSong(boot.song);
       setCustomLyrics(boot.customLyrics);
       setMidiOutputs(boot.midiOutputs);
+      if (boot.migrationError) setNotice({ key: 'migrationFailed', detail: boot.migrationError });
       applySnapshot(boot.snapshot);
     });
 
@@ -127,6 +130,9 @@ export function App() {
     });
     const unlistenLog = engineClient.onLog((entry) => {
       debugLog.log(entry.level, entry.event, entry.detail);
+      if (active && entry.event === 'settings-save') {
+        setNotice({ key: 'settingsSaveFailed', detail: entry.detail });
+      }
     });
 
     return () => {
@@ -134,23 +140,30 @@ export function App() {
       void unlistenState.then((u) => u());
       void unlistenLog.then((u) => u());
     };
-  }, []);
+  }, [applySnapshot]);
 
   const patchSettings = useCallback((patch: SettingsPatch) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
-    void engineClient.updateSettings(patch).then(setSettings);
+    settingsWrites.current = settingsWrites.current.then(async () => {
+      try {
+        const saved = await engineClient.updateSettings(patch);
+        const changed = Object.fromEntries(Object.keys(patch).map((key) => [key, saved[key as keyof AppSettings]]));
+        setSettings((prev) => ({ ...prev, ...changed }));
+      } catch (error) {
+        setNotice({ key: 'settingsSaveFailed', detail: String(error) });
+      }
+    });
   }, []);
 
   const handleSelectSong = useCallback(
     (slug: string, layout: LayoutMode, mode: PlayMode) => {
-      setSettings((prev) => ({ ...prev, selectedSlug: slug, layout, mode }));
       void engineClient
         .selectSong(slug, layout, mode)
         .then((res) => {
+          setSettings((prev) => ({ ...prev, selectedSlug: slug, layout, mode }));
           setSong(res.song);
           setCustomLyrics(res.customLyrics);
         })
-        .catch(() => {});
+        .catch((error) => setNotice({ key: 'songLoadFailed', detail: String(error) }));
     },
     [],
   );
@@ -186,7 +199,7 @@ export function App() {
         setCustomLyrics(res.customLyrics);
         setSettings((prev) => ({ ...prev, selectedSlug: res.slug }));
       })
-      .catch(() => {});
+      .catch((error) => setNotice({ key: 'importFailed', detail: String(error) }));
   }, []);
 
   const handleDeleteSong = useCallback((slug: string) => {
@@ -278,6 +291,16 @@ export function App() {
           t={t}
         />
 
+        {notice && (
+          <div className="fixed top-14 left-1/2 z-[60] flex w-[min(90vw,44rem)] -translate-x-1/2 items-start gap-3 rounded-xl border px-4 py-3 shadow-lg"
+            style={{ background: 'var(--md-surface-low)', color: 'var(--md-on-surface)', borderColor: 'var(--md-outline-variant)' }}>
+            <div role="alert" className="min-w-0 flex-1 break-words text-sm">
+              <strong>{t[notice.key]}</strong>: {notice.detail}
+            </div>
+            <button type="button" className="text-sm underline" onClick={() => setNotice(null)}>{t.close}</button>
+          </div>
+        )}
+
         <SettingsModal
           open={showSettings}
           onClose={() => setShowSettings(false)}
@@ -327,7 +350,16 @@ export function App() {
             )}
 
             {song && (
-              <div className="shrink-0">
+              <div
+                className="shrink-0 focus-visible:outline-2"
+                data-piano-stage
+                tabIndex={0}
+                role="group"
+                aria-label={t.pianoKeyboard}
+                aria-description={t.pianoTabHint}
+                title={t.pianoTabHint}
+                onPointerDownCapture={(e) => e.currentTarget.focus()}
+              >
                 <PcKeyboard
                   layout={settings.layout}
                   keymap={song.keymap}
@@ -348,6 +380,7 @@ export function App() {
                     transpose={settings.transpose}
                     isPlaying={snapshot.isPlaying}
                     getPlaybackMs={getPlaybackMs}
+                    pausedPosition={snapshot.currentMs}
                   />
                 )}
                 <div className="shrink-0">

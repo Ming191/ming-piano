@@ -122,4 +122,5 @@ export interface BootstrapPayload {
   customLyrics: Record<string, string>;
   midiOutputs: MidiOutputInfo[];
   snapshot: EngineSnapshot;
+  migrationError: string | null;
 }

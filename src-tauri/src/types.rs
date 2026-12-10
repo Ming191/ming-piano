@@ -216,4 +216,5 @@ pub struct BootstrapPayload {
     pub custom_lyrics: HashMap<String, String>,
     pub midi_outputs: Vec<MidiOutputInfo>,
     pub snapshot: EngineSnapshot,
+    pub migration_error: Option<String>,
 }

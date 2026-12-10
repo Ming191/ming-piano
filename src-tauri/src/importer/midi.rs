@@ -48,6 +48,9 @@ impl ScoreParser for MidiParser {
         tempos.sort_by_key(|x| x.0);
 
         let tick_to_ms = |target_tick: u64| -> f64 {
+            if let Timing::Timecode(..) = smf.header.timing {
+                return 2000.0 + target_tick as f64 * 1000.0 / ppq;
+            }
             let mut ms = 2000.0;
             let mut last_tick = 0_u64;
             let mut cur_us = tempos[0].1;
@@ -95,8 +98,16 @@ impl ScoreParser for MidiParser {
                                 } else {
                                     0
                                 };
-                                let measure =
-                                    (start_tick as f64 / ticks_per_measure).floor() as u32 + 1;
+                                let measure = if let Timing::Timecode(..) = smf.header.timing {
+                                    // shortcut: timecode measures use the first tempo; integrate tempo changes when measure maps are supported.
+                                    ((t_on - 2000.0)
+                                        / (tempo_us / 1000.0 * ts[0] as f64 * 4.0
+                                            / ts[1].max(1) as f64))
+                                        .floor() as u32
+                                        + 1
+                                } else {
+                                    (start_tick as f64 / ticks_per_measure).floor() as u32 + 1
+                                };
                                 raw_notes.push(RawNote {
                                     t_on,
                                     t_off,

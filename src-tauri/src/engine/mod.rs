@@ -5,6 +5,7 @@ mod playback;
 use crate::audio::AudioRouter;
 use crate::db::{
     get_custom_lyrics_from_db, migrate_legacy_json, open_default_db, save_custom_lyric_to_db,
+    save_settings_to_db,
 };
 use crate::settings::{apply_patch, load_settings};
 use crate::types::{
@@ -37,12 +38,13 @@ pub struct AppEngine {
     play_cv: Condvar,
     play_lock: Mutex<()>,
     seq: AtomicU64,
+    migration_error: Option<String>,
 }
 
 impl AppEngine {
     pub fn new() -> Arc<Self> {
         let mut db = open_default_db().expect("failed to open SQLite database");
-        migrate_legacy_json(&mut db);
+        let migration_error = migrate_legacy_json(&mut db).err();
         let settings = load_settings(&db);
         let initial_sf2 = settings
             .soundfont_path
@@ -70,6 +72,7 @@ impl AppEngine {
             play_cv: Condvar::new(),
             play_lock: Mutex::new(()),
             seq: AtomicU64::new(0),
+            migration_error,
         });
 
         Self::spawn_playback_thread(Arc::clone(&engine));
@@ -211,6 +214,12 @@ impl AppEngine {
         }
     }
 
+    fn persist_after_action(&self, guard: &EngineInner) {
+        if let Err(error) = save_settings_to_db(&guard.db, &guard.settings) {
+            self.emit_log(guard, "error", "settings-save", error);
+        }
+    }
+
     pub fn get_bootstrap(&self) -> BootstrapPayload {
         let guard = self.inner.lock().unwrap();
         let custom_lyrics = get_custom_lyrics_from_db(&guard.db, &guard.settings.selected_slug);
@@ -221,6 +230,7 @@ impl AppEngine {
             custom_lyrics,
             midi_outputs: AudioRouter::list_midi_outputs(),
             snapshot: self.build_snapshot(&guard),
+            migration_error: self.migration_error.clone(),
         }
     }
 
@@ -242,8 +252,6 @@ impl AppEngine {
                 ref mut settings,
                 ..
             } = *guard;
-            playback.reset_for_song(Some(&song), &self.audio);
-            library.active_song = Some(song.clone());
             apply_patch(
                 db,
                 settings,
@@ -253,7 +261,9 @@ impl AppEngine {
                     mode: Some(mode),
                     ..Default::default()
                 },
-            );
+            )?;
+            playback.reset_for_song(Some(&song), &self.audio);
+            library.active_song = Some(song.clone());
         }
 
         self.emit_snapshot(&guard);
@@ -302,16 +312,10 @@ impl AppEngine {
             let (item, song) = library.import_file(db, &path, layout, mode)?;
             let slug = item.slug.clone();
             playback.reset_for_song(Some(&song), &self.audio);
-            apply_patch(
-                db,
-                settings,
-                SettingsPatch {
-                    selected_slug: Some(slug.clone()),
-                    ..Default::default()
-                },
-            );
+            settings.selected_slug = slug.clone();
             (item.title, slug, song)
         };
+        self.persist_after_action(&guard);
         let custom_lyrics = get_custom_lyrics_from_db(&guard.db, &slug);
         let catalog = guard.library.catalog.clone();
         self.emit_log(
@@ -356,16 +360,10 @@ impl AppEngine {
             let song = library.load_variant(db, &next_slug, layout, mode)?;
             library.active_song = Some(song.clone());
             playback.reset_for_song(Some(&song), &self.audio);
-            apply_patch(
-                db,
-                settings,
-                SettingsPatch {
-                    selected_slug: Some(next_slug.clone()),
-                    ..Default::default()
-                },
-            );
+            settings.selected_slug = next_slug.clone();
             (next_slug, song)
         };
+        self.persist_after_action(&guard);
 
         let custom_lyrics = get_custom_lyrics_from_db(&guard.db, &next_slug);
         let catalog = guard.library.catalog.clone();
@@ -379,7 +377,7 @@ impl AppEngine {
         })
     }
 
-    pub fn update_settings(&self, patch: SettingsPatch) -> AppSettings {
+    pub fn update_settings(&self, patch: SettingsPatch) -> Result<AppSettings, String> {
         let mut guard = self.inner.lock().unwrap();
         let prev_transpose = guard.settings.transpose;
         {
@@ -388,7 +386,7 @@ impl AppEngine {
                 ref mut settings,
                 ..
             } = *guard;
-            apply_patch(db, settings, patch);
+            apply_patch(db, settings, patch)?;
         }
 
         self.audio.set_volume(guard.settings.volume);
@@ -401,9 +399,8 @@ impl AppEngine {
             }
         }
 
-        let updated = guard.settings.clone();
         self.emit_snapshot(&guard);
-        updated
+        Ok(guard.settings.clone())
     }
 
     pub fn list_midi_outputs(&self) -> Vec<MidiOutputInfo> {
@@ -413,21 +410,8 @@ impl AppEngine {
     pub fn select_midi_output(&self, id: String) -> Result<EngineSnapshot, String> {
         self.audio.select_output(&id)?;
         let mut guard = self.inner.lock().unwrap();
-        {
-            let EngineInner {
-                ref db,
-                ref mut settings,
-                ..
-            } = *guard;
-            apply_patch(
-                db,
-                settings,
-                SettingsPatch {
-                    selected_midi_id: Some(id.clone()),
-                    ..Default::default()
-                },
-            );
-        }
+        guard.settings.selected_midi_id = id.clone();
+        self.persist_after_action(&guard);
         self.audio
             .set_sustain(guard.settings.always_sustain || guard.input.space_sustain);
         self.audio.set_volume(guard.settings.volume);
@@ -438,21 +422,8 @@ impl AppEngine {
     pub fn load_soundfont(&self, path: Option<String>) -> Result<EngineSnapshot, String> {
         self.audio.load_soundfont(path.as_ref().map(PathBuf::from))?;
         let mut guard = self.inner.lock().unwrap();
-        {
-            let EngineInner {
-                ref db,
-                ref mut settings,
-                ..
-            } = *guard;
-            apply_patch(
-                db,
-                settings,
-                SettingsPatch {
-                    soundfont_path: Some(path.clone()),
-                    ..Default::default()
-                },
-            );
-        }
+        guard.settings.soundfont_path = path.clone();
+        self.persist_after_action(&guard);
         self.emit_log(
             &guard,
             "audio",

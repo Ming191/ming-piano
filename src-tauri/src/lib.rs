@@ -69,7 +69,7 @@ async fn delete_song(
 }
 
 #[tauri::command]
-fn update_settings(engine: State<'_, Arc<AppEngine>>, patch: SettingsPatch) -> AppSettings {
+fn update_settings(engine: State<'_, Arc<AppEngine>>, patch: SettingsPatch) -> Result<AppSettings, String> {
     engine.update_settings(patch)
 }
 

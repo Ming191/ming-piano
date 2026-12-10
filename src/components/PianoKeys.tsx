@@ -149,10 +149,7 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
               onPointerEnter={() => {
                 if (pointerDownRef.current) onNoteOn(midi);
               }}
-              onPointerUp={(e) => {
-                e.stopPropagation();
-                onNoteOff(midi);
-              }}
+              onPointerUp={() => onNoteOff(midi)}
               onPointerLeave={() => onNoteOff(midi)}
               style={{
                 left: `${leftPct}%`,

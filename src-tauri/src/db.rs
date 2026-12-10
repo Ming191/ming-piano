@@ -54,7 +54,9 @@ pub fn open_default_db() -> Result<Connection, String> {
 
 pub fn load_settings_from_db(conn: &Connection) -> Option<AppSettings> {
     let raw: Option<String> = conn
-        .query_row("SELECT json FROM app_settings WHERE id = 1", [], |r| r.get(0))
+        .query_row("SELECT json FROM app_settings WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .optional()
         .ok()
         .flatten();
@@ -79,18 +81,19 @@ pub fn save_user_song_to_db(
 ) -> Result<(), String> {
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     tx.execute(
-        "INSERT INTO user_songs (slug, title) VALUES (?1, ?2)
-         ON CONFLICT(slug) DO UPDATE SET title = excluded.title",
+        "INSERT INTO user_songs (slug, title) VALUES (?1, ?2)",
         params![item.slug, item.title],
     )
     .map_err(|e| e.to_string())?;
+    insert_song_variants(&tx, &item.slug, variants)?;
+    tx.commit().map_err(|e| e.to_string())
+}
 
-    tx.execute(
-        "DELETE FROM user_song_variants WHERE slug = ?1",
-        params![item.slug],
-    )
-    .map_err(|e| e.to_string())?;
-
+fn insert_song_variants(
+    conn: &Connection,
+    slug: &str,
+    variants: &[SongData],
+) -> Result<(), String> {
     for song in variants {
         let layout_str = match song.layout {
             LayoutMode::Tkl => "tkl",
@@ -101,21 +104,15 @@ pub fn save_user_song_to_db(
             PlayMode::Accomp => "accomp",
         };
         let json = serde_json::to_string(song).map_err(|e| e.to_string())?;
-        tx.execute(
+        conn.execute(
             "INSERT INTO user_song_variants (slug, layout, mode, note_count, payload_json)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                item.slug,
-                layout_str,
-                mode_str,
-                song.notes.len() as i64,
-                json
-            ],
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(slug, layout, mode) DO NOTHING",
+            params![slug, layout_str, mode_str, song.notes.len() as i64, json],
         )
         .map_err(|e| e.to_string())?;
     }
-
-    tx.commit().map_err(|e| e.to_string())
+    Ok(())
 }
 
 pub fn list_user_songs_from_db(conn: &Connection) -> Vec<SongCatalogItem> {
@@ -123,9 +120,8 @@ pub fn list_user_songs_from_db(conn: &Connection) -> Vec<SongCatalogItem> {
     else {
         return Vec::new();
     };
-    let Ok(rows) = stmt.query_map([], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-    }) else {
+    let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+    else {
         return Vec::new();
     };
 
@@ -133,9 +129,9 @@ pub fn list_user_songs_from_db(conn: &Connection) -> Vec<SongCatalogItem> {
     for row in rows.flatten() {
         let (slug, title) = row;
         let mut variants = Vec::new();
-        if let Ok(mut vstmt) = conn.prepare(
-            "SELECT layout, mode, note_count FROM user_song_variants WHERE slug = ?1",
-        ) {
+        if let Ok(mut vstmt) =
+            conn.prepare("SELECT layout, mode, note_count FROM user_song_variants WHERE slug = ?1")
+        {
             if let Ok(vrows) = vstmt.query_map(params![slug], |vr| {
                 Ok((
                     vr.get::<_, String>(0)?,
@@ -217,14 +213,14 @@ pub fn delete_user_song_from_db(conn: &Connection, slug: &str) -> Result<(), Str
     if affected == 0 {
         return Err("Bài hát mặc định không thể xóa".to_string());
     }
-    let _ = conn.execute("DELETE FROM custom_lyrics WHERE song_slug = ?1", params![slug]);
+    let _ = conn.execute(
+        "DELETE FROM custom_lyrics WHERE song_slug = ?1",
+        params![slug],
+    );
     Ok(())
 }
 
-pub fn get_custom_lyrics_from_db(
-    conn: &Connection,
-    song_slug: &str,
-) -> HashMap<String, String> {
+pub fn get_custom_lyrics_from_db(conn: &Connection, song_slug: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     let Ok(mut stmt) =
         conn.prepare("SELECT measure_num, lyric FROM custom_lyrics WHERE song_slug = ?1")
@@ -266,49 +262,115 @@ pub fn save_custom_lyric_to_db(
 }
 
 /// One-time migration from legacy JSON files (settings.json + user_catalog.json) into SQLite.
-pub fn migrate_legacy_json(conn: &mut Connection) {
-    if load_settings_from_db(conn).is_none() {
+pub fn migrate_legacy_json(conn: &mut Connection) -> Result<(), String> {
+    let settings_result = if load_settings_from_db(conn).is_none() {
         let legacy_settings = dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join("ming-piano")
             .join("settings.json");
-        if let Ok(raw) = fs::read_to_string(&legacy_settings) {
-            if let Ok(s) = serde_json::from_str::<AppSettings>(&raw) {
-                let _ = save_settings_to_db(conn, &s);
-            }
+        match fs::read_to_string(legacy_settings) {
+            Ok(raw) => serde_json::from_str::<AppSettings>(&raw)
+                .map_err(|e| e.to_string())
+                .and_then(|settings| save_settings_to_db(conn, &settings)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
         }
-    }
+    } else {
+        Ok(())
+    };
 
     let legacy_songs_dir = dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("ming-piano")
         .join("songs");
-    let legacy_cat = legacy_songs_dir.join("user_catalog.json");
-    if let Ok(raw_cat) = fs::read_to_string(&legacy_cat) {
-        if let Ok(items) = serde_json::from_str::<Vec<SongCatalogItem>>(&raw_cat) {
-            for item in items {
-                let mut variants = Vec::new();
-                for layout in ["tkl", "full"] {
-                    for mode in ["full", "accomp"] {
-                        let p = legacy_songs_dir.join(format!("{}_{}_{}.json", item.slug, layout, mode));
-                        if let Ok(raw_song) = fs::read_to_string(&p) {
-                            if let Ok(song) = serde_json::from_str::<SongData>(&raw_song) {
-                                variants.push(song);
-                            }
-                        }
-                    }
+    migrate_legacy_songs(conn, &legacy_songs_dir).and(settings_result)
+}
+
+pub fn migrate_legacy_songs(conn: &mut Connection, dir: &Path) -> Result<(), String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let version: u32 = tx
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if version >= 1 {
+        return Ok(());
+    }
+    let catalog_path = dir.join("user_catalog.json");
+    let raw = match fs::read_to_string(&catalog_path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}: {e}", catalog_path.display())),
+    };
+    let items: Vec<SongCatalogItem> =
+        serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", catalog_path.display()))?;
+    for item in items {
+        if item.slug.is_empty()
+            || !item
+                .slug
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        {
+            return Err(format!("Invalid legacy song ID: {}", item.slug));
+        }
+        let mut variants = Vec::new();
+        for (layout, layout_mode) in [("tkl", LayoutMode::Tkl), ("full", LayoutMode::Full)] {
+            for (mode, play_mode) in [("full", PlayMode::Full), ("accomp", PlayMode::Accomp)] {
+                let path = dir.join(format!("{}_{layout}_{mode}.json", item.slug));
+                let raw = match fs::read_to_string(&path) {
+                    Ok(raw) => raw,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(format!("{}: {e}", path.display())),
+                };
+                let song: SongData =
+                    serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
+                if song.layout != layout_mode || song.mode != play_mode {
+                    return Err(format!("Incorrect song variant: {}", path.display()));
                 }
-                if !variants.is_empty() && save_user_song_to_db(conn, &item, &variants).is_ok() {
-                    for layout in ["tkl", "full"] {
-                        for mode in ["full", "accomp"] {
-                            let _ = fs::remove_file(
-                                legacy_songs_dir.join(format!("{}_{}_{}.json", item.slug, layout, mode)),
-                            );
-                        }
+                variants.push(song);
+            }
+        }
+        if variants.is_empty() {
+            return Err(format!("No variants found for legacy song: {}", item.slug));
+        }
+        let existing_title: Option<String> = tx
+            .query_row(
+                "SELECT title FROM user_songs WHERE slug = ?1",
+                [&item.slug],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some(title) = existing_title {
+            if title != item.title {
+                return Err(format!(
+                    "Legacy song ID conflicts with an existing song: {}",
+                    item.slug
+                ));
+            }
+            for variant in &variants {
+                if let Some(existing) =
+                    load_user_song_variant_from_db(&tx, &item.slug, variant.layout, variant.mode)?
+                {
+                    if serde_json::to_value(&existing).map_err(|e| e.to_string())?
+                        != serde_json::to_value(variant).map_err(|e| e.to_string())?
+                    {
+                        return Err(format!(
+                            "Legacy song variant conflicts with an existing song: {}",
+                            item.slug
+                        ));
                     }
                 }
             }
-            let _ = fs::remove_file(&legacy_cat);
+        } else {
+            tx.execute(
+                "INSERT INTO user_songs (slug, title) VALUES (?1, ?2)",
+                params![item.slug, item.title],
+            )
+            .map_err(|e| e.to_string())?;
         }
+        insert_song_variants(&tx, &item.slug, &variants)?;
     }
+    // Keep the source as a backup. Mark completion in the same transaction as the data.
+    tx.pragma_update(None, "user_version", 1)
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
 }
