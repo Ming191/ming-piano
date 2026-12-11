@@ -26,32 +26,29 @@ impl InputController {
         song: Option<&SongData>,
         transpose: i32,
         audio: &AudioRouter,
-    ) -> Option<(String, Option<String>)> {
+    ) -> Result<(String, String), &'static str> {
         let code = normalize_code(raw_code).to_string();
 
         if code == "Space" {
             if !self.space_sustain {
                 self.space_sustain = true;
                 audio.set_sustain(true);
-                return Some((code, Some("sustain down (Space)".to_string())));
+                return Ok((code, "sustain down (Space)".to_string()));
             }
-            return None;
+            return Err("already-held");
         }
 
         if self.user_code_to_midi.contains_key(&code) {
-            return None;
+            return Err("already-held");
         }
 
-        let entry = song?.keymap.get(&code)?;
+        let entry = song.ok_or("no-song")?.keymap.get(&code).ok_or("unmapped")?;
         let midi = clamp_midi(entry.midi, transpose);
         let vel = velocity_for_hand(entry.hand);
 
         audio.note_on(midi, vel);
         self.user_code_to_midi.insert(code.clone(), midi);
-        Some((
-            code,
-            Some(format!("{} (midi {}, vel {})", entry.note_name, midi, vel)),
-        ))
+        Ok((code, format!("{} (midi {}, vel {})", entry.note_name, midi, vel)))
     }
 
     pub fn key_up(&mut self, raw_code: &str, always_sustain: bool, audio: &AudioRouter) -> bool {
@@ -71,6 +68,20 @@ impl InputController {
             return true;
         }
         false
+    }
+
+    #[cfg(windows)]
+    pub fn release_keyboard(&mut self, always_sustain: bool, audio: &AudioRouter) -> bool {
+        let changed = self.space_sustain || !self.user_code_to_midi.is_empty();
+        for (_, midi) in self.user_code_to_midi.drain() {
+            if !self.mouse_midis.contains(&midi) {
+                audio.note_off(midi);
+            }
+        }
+        if std::mem::take(&mut self.space_sustain) {
+            audio.set_sustain(always_sustain);
+        }
+        changed
     }
 
     pub fn piano_note_on(

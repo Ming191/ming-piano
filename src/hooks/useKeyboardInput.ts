@@ -1,55 +1,37 @@
 import { useEffect } from 'react';
 import { engineClient } from '../bridge/engineClient';
+import type { SongData } from '../types';
 
-const TEXT_INPUT_TAGS = new Set(['TEXTAREA', 'SELECT']);
+const native = navigator.userAgent.includes('Windows') && '__TAURI_INTERNALS__' in window;
 
-function isTextEditable(e: KeyboardEvent): boolean {
-  const target = e.target as HTMLElement | null;
-  if (!target) return false;
-  if (TEXT_INPUT_TAGS.has(target.tagName)) return true;
-  if (target.tagName === 'INPUT') {
-    const type = (target as HTMLInputElement).type;
-    return type !== 'range' && type !== 'button' && type !== 'checkbox';
-  }
-  return target.isContentEditable;
-}
-
-export function useKeyboardInput() {
+export function useKeyboardInput(keymap: SongData['keymap'] | undefined) {
   useEffect(() => {
-    let tabNoteDown = false;
-    const releaseTab = () => {
-      if (!tabNoteDown) return;
-      tabNoteDown = false;
-      void engineClient.pcKeyUp('Tab');
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isTextEditable(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.code === 'Tab' && (e.shiftKey || !(e.target instanceof HTMLElement && e.target.hasAttribute('data-piano-stage')))) return;
-
+    const isNote = (e: KeyboardEvent) => e.code === 'Space' || !!keymap?.[e.code];
+    const held = new Set<string>();
+    const down = (e: KeyboardEvent) => {
+      if (!isNote(e) || e.ctrlKey || e.metaKey || e.altKey || (e.code === 'Tab' && e.shiftKey)) return;
       e.preventDefault();
-      if (e.repeat) return;
-      if (e.code === 'Tab') tabNoteDown = true;
-      void engineClient.pcKeyDown(e.code);
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Tab') {
-        if (tabNoteDown) e.preventDefault();
-        releaseTab();
-      } else if (!isTextEditable(e)) {
-        e.preventDefault();
-        void engineClient.pcKeyUp(e.code);
+      if (!native && !e.repeat) {
+        held.add(e.code);
+        void engineClient.pcKeyDown(e.code);
       }
     };
-
-    window.addEventListener('keydown', onKeyDown, { capture: true });
-    window.addEventListener('keyup', onKeyUp, { capture: true });
-    window.addEventListener('blur', releaseTab);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, { capture: true });
-      window.removeEventListener('keyup', onKeyUp, { capture: true });
-      window.removeEventListener('blur', releaseTab);
-      releaseTab();
+    const up = (e: KeyboardEvent) => {
+      if (held.delete(e.code)) void engineClient.pcKeyUp(e.code);
     };
-  }, []);
+    const release = () => {
+      for (const code of held) void engineClient.pcKeyUp(code);
+      held.clear();
+    };
+    // Windows handles note input in Rust. Cancel browser defaults for mapped keys only.
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('keydown', down, true);
+      window.removeEventListener('keyup', up, true);
+      window.removeEventListener('blur', release);
+      release();
+    };
+  }, [keymap]);
 }

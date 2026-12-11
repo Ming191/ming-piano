@@ -24,7 +24,7 @@ interface SettingsModalProps {
   showDebug: boolean;
   onToggleDebug: () => void;
   soundfontPath: string | null;
-  onLoadSoundfont: (path: string | null) => Promise<void>;
+  onLoadSoundfont: (chooseFile: boolean) => Promise<void>;
   t: I18nStrings;
 }
 
@@ -51,13 +51,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onLoadSoundfont,
   t,
 }) => {
-  const [sf2Input, setSf2Input] = React.useState(soundfontPath ?? '');
   const [sf2Error, setSf2Error] = React.useState<string | null>(null);
-
-  useEffect(() => {
-    setSf2Input(soundfontPath ?? '');
+  const loadSoundfont = (chooseFile: boolean) => {
     setSf2Error(null);
-  }, [soundfontPath, open]);
+    void onLoadSoundfont(chooseFile).catch((error: unknown) => setSf2Error(String(error)));
+  };
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -182,7 +180,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {soundfontPath && (
                     <button
                       type="button"
-                      onClick={() => void onLoadSoundfont(null)}
+                      onClick={() => loadSoundfont(false)}
                       className="text-xs font-semibold opacity-75 hover:opacity-100 cursor-pointer"
                     >
                       {t.useBuiltin}
@@ -190,30 +188,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={sf2Input}
-                    onChange={(e) => setSf2Input(e.target.value)}
-                    placeholder={t.sf2Placeholder}
-                    className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border text-xs bg-transparent"
-                    style={{ borderColor: 'var(--md-outline-variant)' }}
-                  />
+                  {soundfontPath && <span className="min-w-0 flex-1 truncate text-xs" title={soundfontPath}>{soundfontPath.split(/[\\/]/).pop()}</span>}
                   <button
                     type="button"
-                    onClick={() => {
-                      const trimmed = sf2Input.trim();
-                      setSf2Error(null);
-                      void onLoadSoundfont(trimmed || null).catch((err: unknown) => {
-                        setSf2Error(err instanceof Error ? err.message : String(err));
-                      });
-                    }}
+                    onClick={() => loadSoundfont(true)}
                     className="px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer shrink-0"
                     style={{
                       background: 'var(--md-surface)',
                       borderColor: 'var(--md-outline-variant)',
                     }}
                   >
-                    {t.load}
+                    {t.chooseSoundfont}
                   </button>
                 </div>
                 {sf2Error && <span className="text-[11px] text-red-500">{sf2Error}</span>}

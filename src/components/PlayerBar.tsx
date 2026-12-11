@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { Minus, Pause, Play, Plus, Volume2 } from 'lucide-react';
+import type { MdSlider } from '@material/web/slider/slider.js';
 import { M3SelectMenu } from './M3SelectMenu';
 import type { I18nStrings } from '../i18n';
 
@@ -11,18 +12,64 @@ function formatTime(ms: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+function useSliderDraft(value: number, commit: (value: number) => Promise<void>) {
+  const [preview, setPreview] = React.useState<number | null>(null);
+  const [pending, setPending] = React.useState<{ value: number } | null>(null);
+  const interaction = React.useRef(0);
+  const shown = preview ?? pending?.value ?? value;
+
+  return {
+    value: shown,
+    onPointerDown: () => {
+      interaction.current++;
+      setPreview(shown);
+    },
+    onPointerCancel: async (e: React.PointerEvent<HTMLElement>) => {
+      const id = ++interaction.current;
+      // Let the Material slider apply its last input before restoring the saved value.
+      await (e.currentTarget as MdSlider).updateComplete;
+      if (interaction.current === id) setPreview(null);
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      e.currentTarget.blur();
+      const id = interaction.current;
+      // A release at the starting value may not emit change.
+      requestAnimationFrame(() => {
+        if (interaction.current === id) setPreview(null);
+      });
+    },
+    onInput: (e: React.FormEvent<HTMLElement>) => {
+      const next = (e.currentTarget as MdSlider).value;
+      if (next !== undefined && Number.isFinite(next)) setPreview(next);
+    },
+    onChange: async (e: React.FormEvent<HTMLElement>) => {
+      const next = (e.currentTarget as MdSlider).value;
+      if (next === undefined || !Number.isFinite(next)) return;
+      interaction.current++;
+      const saved = { value: next };
+      setPending(saved);
+      setPreview(null);
+      try {
+        await commit(next);
+      } finally {
+        setPending(current => current === saved ? null : current);
+      }
+    },
+  };
+}
+
 interface PlayerBarProps {
   isPlaying: boolean;
   onTogglePlay: () => void;
   currentMs: number;
   totalDurationMs: number;
-  onSeek: (ms: number) => void;
+  onSeek: (ms: number) => Promise<void>;
   speed: number;
   onChangeSpeed: (speed: number) => void;
   transpose: number;
   onChangeTranspose: (next: number) => void;
   volume: number;
-  onChangeVolume: (vol: number) => void;
+  onChangeVolume: (vol: number) => Promise<void>;
   currentMeasure: number;
   currentChords: string[];
   upcomingCue: string[];
@@ -46,6 +93,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   upcomingCue,
   t,
 }) => {
+  const durationMs = Math.round(totalDurationMs);
+  const seekSlider = useSliderDraft(Math.min(Math.round(currentMs), durationMs), onSeek);
+  const volumeSlider = useSliderDraft(Math.round(volume * 100), value => onChangeVolume(value / 100));
+
   return (
     <footer
       className="shrink-0 px-5 py-2.5 border-t flex flex-col gap-2"
@@ -70,20 +121,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
         <div className="flex items-center gap-2 flex-1 min-w-[240px]">
           <span className="font-mono-key text-xs font-semibold w-10 text-right tabular-nums">
-            {formatTime(currentMs)}
+            {formatTime(Math.min(seekSlider.value, durationMs))}
           </span>
           <md-slider
             min={0}
-            max={Math.max(1000, Math.round(totalDurationMs))}
-            value={Math.min(Math.round(currentMs), Math.round(totalDurationMs))}
+            max={Math.max(1, durationMs)}
+            disabled={durationMs <= 0}
+            {...seekSlider}
+            value={Math.min(seekSlider.value, durationMs)}
             className="flex-1"
-            onPointerUp={(e: React.PointerEvent<HTMLElement>) => {
-              e.currentTarget.blur();
-            }}
-            onInput={(e: React.FormEvent<HTMLElement>) => {
-              const v = Number((e.currentTarget as HTMLInputElement).value);
-              if (!Number.isNaN(v)) onSeek(v);
-            }}
           />
           <span className="font-mono-key text-xs opacity-70 w-10 tabular-nums">
             {formatTime(totalDurationMs)}
@@ -124,19 +170,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <md-slider
               min={0}
               max={100}
-              value={Math.round(volume * 100)}
+              {...volumeSlider}
               className="w-28"
-              onPointerUp={(e: React.PointerEvent<HTMLElement>) => {
-                e.currentTarget.blur();
-              }}
-              onInput={(e: React.FormEvent<HTMLElement>) => {
-                const v = Number((e.currentTarget as HTMLInputElement).value);
-                if (!Number.isNaN(v)) onChangeVolume(v / 100);
-              }}
-              onChange={(e: React.FormEvent<HTMLElement>) => {
-                const v = Number((e.currentTarget as HTMLInputElement).value);
-                if (!Number.isNaN(v)) onChangeVolume(v / 100);
-              }}
             />
           </div>
         </div>

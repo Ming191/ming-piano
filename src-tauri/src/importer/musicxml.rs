@@ -68,6 +68,7 @@ impl ScoreParser for MusicXmlParser {
         for (part_index, part) in parts.iter().enumerate() {
             let mut divisions = 1.0_f64;
             let mut measure_start = 0.0_f64;
+            let mut ties: HashMap<(_, _, _), Vec<usize>> = HashMap::new();
             for measure in part.children().filter(|n| n.has_tag_name("measure")) {
                 let m_num: u32 = measure
                     .attribute("number")
@@ -216,9 +217,40 @@ impl ScoreParser for MusicXmlParser {
                                     } else {
                                         0
                                     };
+                                    let voice = child
+                                        .children()
+                                        .find(|c| c.has_tag_name("voice"))
+                                        .and_then(|c| c.text())
+                                        .unwrap_or("1");
+                                    let tie_key = (voice, staff, midi);
+                                    let has_tie = |kind| {
+                                        child.children().any(|c| {
+                                            c.has_tag_name("tie")
+                                                && c.attribute("type") == Some(kind)
+                                        })
+                                    };
+                                    let mut chain = ties
+                                        .remove(&tie_key)
+                                        .filter(|indices| {
+                                            has_tie("stop")
+                                                && indices.last().is_some_and(|&i| {
+                                                    (raw_notes[i].t_off - start).abs() < 1e-7
+                                                })
+                                        })
+                                        .unwrap_or_default();
+                                    let tied_from_previous = !chain.is_empty();
+                                    if has_tie("start") {
+                                        chain.push(raw_notes.len());
+                                        ties.insert(tie_key, chain);
+                                    } else {
+                                        for i in chain {
+                                            raw_notes[i].t_off = end;
+                                        }
+                                    }
                                     raw_notes.push(RawNote {
                                         t_on: start,
                                         t_off: end,
+                                        tied_from_previous,
                                         midi,
                                         hand,
                                         vel: if hand == 0 { 60 } else { 40 },

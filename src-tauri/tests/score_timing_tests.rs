@@ -1,13 +1,17 @@
 use ming_piano_lib::{db::open_db_at, importer::import_score_file_to_db, types::SongData};
 
 fn import_fixture(name: &str, data: &[u8]) -> SongData {
+    import_variants(name, data).remove(0)
+}
+
+fn import_variants(name: &str, data: &[u8]) -> Vec<SongData> {
     let path =
         std::env::temp_dir().join(format!("ming-piano-timing-{}-{name}", std::process::id()));
     std::fs::write(&path, data).unwrap();
     let mut db = open_db_at(std::path::Path::new(":memory:")).unwrap();
     let result = import_score_file_to_db(&path, &mut db, &[]);
     std::fs::remove_file(path).unwrap();
-    result.unwrap().1.remove(0)
+    result.unwrap().1
 }
 
 #[test]
@@ -71,4 +75,58 @@ fn smpte_ticks_are_physical_time_even_with_tempo_event() {
     let song = import_fixture("smpte.mid", midi);
     assert_eq!(song.notes.len(), 1);
     assert_eq!((song.notes[0].t_on, song.notes[0].t_off), (2000.0, 3000.0));
+}
+
+#[test]
+fn accompaniment_keeps_the_full_score_pitch_class() {
+    let xml = format!(
+        "<score-partwise><part id='P1'><measure number='1'>{}</measure></part><part id='P2'><measure number='1'>{}</measure></part></score-partwise>",
+        "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>".repeat(24),
+        "<note><pitch><step>F</step><alter>1</alter><octave>3</octave></pitch><duration>1</duration></note>".repeat(8),
+    );
+    let songs = import_variants("accomp.musicxml", xml.as_bytes());
+    for song in songs {
+        assert!(
+            song.notes
+                .iter()
+                .filter(|n| n.hand == 1)
+                .all(|n| n.midi % 12 == 6),
+            "{:?}/{:?} changed the accompaniment pitch class",
+            song.layout,
+            song.mode
+        );
+    }
+}
+
+#[test]
+fn midi_measure_numbers_follow_time_signature_changes() {
+    // One 4/4 bar, then one 3/4 bar. The first note starts at bar 3 (tick 3360 at 480 PPQ).
+    let midi = b"MThd\x00\x00\x00\x06\x00\x00\x00\x01\x01\xe0MTrk\x00\x00\x00\x1c\x00\xff\x58\x04\x04\x02\x18\x08\x8f\x00\xff\x58\x04\x03\x02\x18\x08\x8b\x20\x90\x3c\x40\x78\x80\x3c\x00\x00\xff\x2f\x00";
+    let song = import_fixture("meter-change.mid", midi);
+    assert_eq!(song.notes[0].measure, 3);
+}
+
+#[test]
+fn musicxml_tie_across_measures_sustains_without_retriggering() {
+    let xml = br#"<score-partwise><part id="P1">
+        <measure number="1"><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><tie type="start"/></note></measure>
+        <measure number="2"><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><tie type="stop"/><tie type="start"/></note></measure>
+        <measure number="3"><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><tie type="stop"/></note></measure>
+        <measure number="4"><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note></measure>
+    </part></score-partwise>"#;
+    let song = import_fixture("tied.musicxml", xml);
+    let times: Vec<_> = song
+        .notes
+        .iter()
+        .map(|n| (n.measure, n.t_on, n.t_off, n.tied_from_previous))
+        .collect();
+    assert_eq!(
+        times,
+        [
+            (1, 2000.0, 3500.0, false),
+            (2, 2500.0, 3500.0, true),
+            (3, 3000.0, 3500.0, true),
+            (4, 3500.0, 4000.0, false),
+        ]
+    );
 }

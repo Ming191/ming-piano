@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Play } from 'lucide-react';
 import type { ScoreNote, SongData } from '../types';
+import { formatKeyLabel } from '../utils/keyFormat';
 
 interface MeasureCol {
   tOn: number;
@@ -21,7 +22,6 @@ interface MeasureRowProps {
   measurePrefix: string;
   listRef: React.RefObject<HTMLDivElement | null>;
   onJumpToMs: (ms: number) => void;
-  onLyricEdit: (mNum: number, text: string) => void;
 }
 
 const MeasureRow: React.FC<MeasureRowProps> = React.memo(
@@ -38,7 +38,6 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
     measurePrefix,
     listRef,
     onJumpToMs,
-    onLyricEdit,
   }) => {
     const rowRef = useRef<HTMLDivElement | null>(null);
 
@@ -98,12 +97,9 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
 
         {/* Lyric line + Notes stream */}
         <div className="flex-1 min-w-0 flex flex-col gap-2">
-          {showLyrics && (
+          {showLyrics && lyricValue && (
             <div
-              contentEditable
-              suppressContentEditableWarning
-              onBlur={(e) => onLyricEdit(mNum, e.currentTarget.textContent ?? '')}
-              className={`px-2.5 py-1 rounded-lg outline-none focus:ring-1 min-h-[28px] text-sm font-medium transition-opacity ${
+              className={`px-2.5 py-1 rounded-lg text-sm font-medium transition-opacity ${
                 isCurrent ? 'opacity-100' : 'opacity-75'
               }`}
               style={{
@@ -128,7 +124,7 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
                         color: 'var(--md-on-primary-container)',
                       }}
                     >
-                      {n.keyLabel}
+                      {formatKeyLabel(n.keyLabel)}
                       {showNoteNames && (
                         <span className="text-[9px] opacity-70 ml-1 font-sans">{n.noteName}</span>
                       )}
@@ -145,7 +141,7 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
                         color: 'var(--md-on-tertiary-container)',
                       }}
                     >
-                      {n.keyLabel}
+                      {formatKeyLabel(n.keyLabel)}
                       {showNoteNames && (
                         <span className="text-[9px] opacity-70 ml-1 font-sans">{n.noteName}</span>
                       )}
@@ -163,27 +159,23 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
 
 interface MeasureGuideProps {
   song: SongData;
-  customLyrics: Record<string, string>;
   currentMeasure: number;
   isPlaying: boolean;
   showNoteNames: boolean;
   showLyrics: boolean;
   measurePrefix: string;
   onJumpToMs: (ms: number) => void;
-  onSaveCustomLyric: (measureNum: number, text: string) => void;
 }
 
 export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
   ({
     song,
-    customLyrics,
     currentMeasure,
     isPlaying,
     showNoteNames,
     showLyrics,
     measurePrefix,
     onJumpToMs,
-    onSaveCustomLyric,
   }) => {
     const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -228,7 +220,7 @@ export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
             cols={cols}
             mStart={mStart}
             chords={song.measureChords[String(mNum)] ?? []}
-            lyricValue={customLyrics[String(mNum)] ?? song.measureLyrics[String(mNum)] ?? ''}
+            lyricValue={song.measureLyrics[String(mNum)] ?? ''}
             isCurrent={mNum === currentMeasure}
             isPlaying={isPlaying}
             showNoteNames={showNoteNames}
@@ -236,7 +228,6 @@ export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
             measurePrefix={measurePrefix}
             listRef={listRef}
             onJumpToMs={onJumpToMs}
-            onLyricEdit={onSaveCustomLyric}
           />
         ))}
       </div>

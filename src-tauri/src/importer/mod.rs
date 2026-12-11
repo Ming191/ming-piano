@@ -1,5 +1,5 @@
 mod eop;
-mod keymap;
+pub(crate) mod keymap;
 mod midi;
 mod musicxml;
 
@@ -17,6 +17,7 @@ use std::path::Path;
 pub struct RawNote {
     pub t_on: f64,
     pub t_off: f64,
+    pub tied_from_previous: bool,
     pub midi: u8,
     pub hand: u8,
     pub vel: u8,

@@ -1,5 +1,6 @@
 import React, { useMemo, useRef } from 'react';
 import type { KeymapEntry } from '../types';
+import { formatKeyLabel } from '../utils/keyFormat';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const BLACK_SET = new Set([1, 3, 6, 8, 10]);
@@ -35,7 +36,7 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
     const map = new Map<number, string>();
     for (const entry of Object.values(keymap)) {
       if (!map.has(entry.midi)) {
-        map.set(entry.midi, entry.keyLabel);
+        map.set(entry.midi, formatKeyLabel(entry.keyLabel));
       }
     }
     return map;
@@ -100,6 +101,10 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
                   if (pointerDownRef.current) onNoteOn(midi);
                 }}
                 onPointerUp={() => onNoteOff(midi)}
+                  onPointerCancel={() => {
+                    pointerDownRef.current = false;
+                    onNoteOff(midi);
+                  }}
                 onPointerLeave={() => onNoteOff(midi)}
                 style={{
                   background: bg,
@@ -150,6 +155,10 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
                 if (pointerDownRef.current) onNoteOn(midi);
               }}
               onPointerUp={() => onNoteOff(midi)}
+              onPointerCancel={() => {
+                pointerDownRef.current = false;
+                onNoteOff(midi);
+              }}
               onPointerLeave={() => onNoteOff(midi)}
               style={{
                 left: `${leftPct}%`,

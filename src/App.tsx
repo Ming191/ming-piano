@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { Keyboard } from 'lucide-react';
 import { engineClient } from './bridge/engineClient';
@@ -64,7 +64,6 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [catalog, setCatalog] = useState<SongCatalogItem[]>([]);
   const [song, setSong] = useState<SongData | null>(null);
-  const [customLyrics, setCustomLyrics] = useState<Record<string, string>>({});
   const [midiOutputs, setMidiOutputs] = useState<MidiOutputInfo[]>([]);
   const [snapshot, setSnapshot] = useState<EngineSnapshot>(DEFAULT_SNAPSHOT);
   const [showDebug, setShowDebug] = useState(false);
@@ -72,12 +71,39 @@ export function App() {
   const [notice, setNotice] = useState<{ key: keyof I18nStrings; detail: string } | null>(null);
   const settingsWrites = useRef(Promise.resolve());
   const lastSeqRef = useRef(0);
+  const pendingUiTraces = useRef<{ trace: NonNullable<EngineSnapshot['keyTrace']>; seq: number; ipcMs: number; received: number }[]>([]);
 
   const applySnapshot = useCallback((snap: EngineSnapshot) => {
+    if (snap.keyTrace) {
+      const trace = snap.keyTrace;
+      const ipcMs = Date.now() - trace.sentMs;
+      if (snap.seq <= lastSeqRef.current) {
+        void engineClient.keyUiTrace(trace.id, snap.seq, ipcMs, 'stale').catch(() => {});
+      } else {
+        pendingUiTraces.current.push({ trace, seq: snap.seq, ipcMs, received: performance.now() });
+      }
+    }
     if (snap.seq <= lastSeqRef.current) return;
     lastSeqRef.current = snap.seq;
     setSnapshot(snap);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!pendingUiTraces.current.length) return;
+    const traces = pendingUiTraces.current.filter(({ seq }) => seq <= snapshot.seq);
+    pendingUiTraces.current = pendingUiTraces.current.filter(({ seq }) => seq > snapshot.seq);
+    const committed = performance.now();
+    for (const { trace, seq, ipcMs, received } of traces) {
+      const selector = `[data-key-code="${CSS.escape(trace.code)}"]`;
+      const active = document.querySelector(selector)?.getAttribute('data-key-active');
+      const status = seq !== snapshot.seq ? 'coalesced' : active === undefined ? 'missing-key' : 'committed';
+      requestAnimationFrame(() => {
+        const frameActive = document.querySelector(selector)?.getAttribute('data-key-active');
+        void engineClient.keyUiTrace(trace.id, seq, ipcMs, status, committed - received,
+          performance.now() - committed, frameActive === undefined ? undefined : frameActive === 'true').catch(() => {});
+      });
+    }
+  }, [snapshot.seq]);
 
   // Interpolation clock ref so 60-144Hz Canvas Waterfall stays buttery smooth
   // between 60Hz Rust engine snapshots.
@@ -106,7 +132,7 @@ export function App() {
     return Math.min(c.totalDurationMs, c.ms + Math.max(0, elapsed));
   }, []);
 
-  useKeyboardInput();
+  useKeyboardInput(song?.keymap);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', settings.dark);
@@ -119,7 +145,6 @@ export function App() {
       setSettings(boot.settings);
       setCatalog(boot.catalog);
       setSong(boot.song);
-      setCustomLyrics(boot.customLyrics);
       setMidiOutputs(boot.midiOutputs);
       if (boot.migrationError) setNotice({ key: 'migrationFailed', detail: boot.migrationError });
       applySnapshot(boot.snapshot);
@@ -152,6 +177,7 @@ export function App() {
         setNotice({ key: 'settingsSaveFailed', detail: String(error) });
       }
     });
+    return settingsWrites.current;
   }, []);
 
   const handleSelectSong = useCallback(
@@ -161,7 +187,6 @@ export function App() {
         .then((res) => {
           setSettings((prev) => ({ ...prev, selectedSlug: slug, layout, mode }));
           setSong(res.song);
-          setCustomLyrics(res.customLyrics);
         })
         .catch((error) => setNotice({ key: 'songLoadFailed', detail: String(error) }));
     },
@@ -181,8 +206,10 @@ export function App() {
   );
 
   const handleLoadSoundfont = useCallback(
-    async (path: string | null) => {
-      const snap = await engineClient.loadSoundfont(path);
+    async (chooseFile: boolean) => {
+      const result = await engineClient.loadSoundfont(chooseFile);
+      if (!result) return;
+      const [snap, path] = result;
       applySnapshot(snap);
       setSettings((prev) => ({ ...prev, soundfontPath: path }));
     },
@@ -196,7 +223,6 @@ export function App() {
         if (!res) return;
         setCatalog(res.catalog);
         setSong(res.song);
-        setCustomLyrics(res.customLyrics);
         setSettings((prev) => ({ ...prev, selectedSlug: res.slug }));
       })
       .catch((error) => setNotice({ key: 'importFailed', detail: String(error) }));
@@ -208,22 +234,10 @@ export function App() {
       .then((res) => {
         setCatalog(res.catalog);
         setSong(res.song);
-        setCustomLyrics(res.customLyrics);
         setSettings((prev) => ({ ...prev, selectedSlug: res.slug }));
       })
       .catch(() => {});
   }, []);
-
-  const handleSaveCustomLyric = useCallback(
-    (measureNum: number, text: string) => {
-      const slug = settings.selectedSlug;
-      void engineClient
-        .saveCustomLyric(slug, measureNum, text)
-        .then(setCustomLyrics)
-        .catch(() => {});
-    },
-    [settings.selectedSlug],
-  );
 
   const combinedCodes = useMemo(() => {
     const set = new Set(snapshot.userCodes);
@@ -246,7 +260,7 @@ export function App() {
     if (!song || song.notes.length === 0) return [] as string[];
     const cues: string[] = [];
     for (const n of song.notes) {
-      if (n.tOn >= snapshot.currentMs && n.tOn <= snapshot.currentMs + 900 && cues.length < 6) {
+      if (!n.tiedFromPrevious && n.tOn >= snapshot.currentMs && n.tOn <= snapshot.currentMs + 900 && cues.length < 6) {
         cues.push(formatKeyLabel(n.keyLabel));
       }
     }
@@ -254,10 +268,7 @@ export function App() {
   }, [song, snapshot.currentMs]);
 
   const currentChords = song?.measureChords[String(snapshot.currentMeasure)] ?? [];
-  const currentLyric =
-    customLyrics[String(snapshot.currentMeasure)] ??
-    song?.measureLyrics[String(snapshot.currentMeasure)] ??
-    '';
+  const currentLyric = song?.measureLyrics[String(snapshot.currentMeasure)] ?? '';
   const t = getStrings(settings.locale);
 
   return (
@@ -351,14 +362,9 @@ export function App() {
 
             {song && (
               <div
-                className="shrink-0 focus-visible:outline-2"
-                data-piano-stage
-                tabIndex={0}
+                className="shrink-0"
                 role="group"
                 aria-label={t.pianoKeyboard}
-                aria-description={t.pianoTabHint}
-                title={t.pianoTabHint}
-                onPointerDownCapture={(e) => e.currentTarget.focus()}
               >
                 <PcKeyboard
                   layout={settings.layout}
@@ -432,14 +438,12 @@ export function App() {
               </div>
               <MeasureGuide
                 song={song}
-                customLyrics={customLyrics}
                 currentMeasure={snapshot.currentMeasure}
                 isPlaying={snapshot.isPlaying}
                 showNoteNames={settings.showNoteNames}
                 showLyrics={settings.showLyrics}
                 measurePrefix={t.measurePrefix}
                 onJumpToMs={(ms) => void engineClient.seekMs(ms)}
-                onSaveCustomLyric={handleSaveCustomLyric}
               />
             </aside>
           )}
@@ -451,7 +455,9 @@ export function App() {
           onTogglePlay={() => void engineClient.playToggle().then(applySnapshot)}
           currentMs={snapshot.currentMs}
           totalDurationMs={snapshot.totalDurationMs}
-          onSeek={(ms) => void engineClient.seekMs(ms).then(applySnapshot)}
+          onSeek={(ms) => engineClient.seekMs(ms).then(applySnapshot).catch((error) => {
+            setNotice({ key: 'seekFailed', detail: String(error) });
+          })}
           speed={settings.speed}
           onChangeSpeed={(speed) => patchSettings({ speed })}
           transpose={settings.transpose}

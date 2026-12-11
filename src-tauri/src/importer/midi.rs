@@ -17,9 +17,8 @@ impl ScoreParser for MidiParser {
         .max(1.0);
 
         let mut tempo_us: f64 = 500_000.0;
-        let mut ts = [4_u32, 4_u32];
         let mut first_tempo_found = false;
-        let mut first_ts_found = false;
+        let mut signatures = vec![(0, [4_u32, 4_u32])];
 
         let mut tempos: Vec<(u64, f64)> = vec![(0, 500_000.0)];
         for track in &smf.tracks {
@@ -36,9 +35,11 @@ impl ScoreParser for MidiParser {
                             }
                             tempos.push((tick, us));
                         }
-                        MetaMessage::TimeSignature(n, d, _, _) if !first_ts_found => {
-                            ts = [n as u32, 1_u32 << d];
-                            first_ts_found = true;
+                        MetaMessage::TimeSignature(n, d, _, _) => {
+                            if let Some(denominator) = 1_u32.checked_shl(d.into()).filter(|_| n > 0)
+                            {
+                                signatures.push((tick, [n.into(), denominator]));
+                            }
                         }
                         _ => {}
                     }
@@ -68,7 +69,24 @@ impl ScoreParser for MidiParser {
         };
 
         let bpm = (60_000_000.0 / tempo_us).round();
-        let ticks_per_measure = ppq * (ts[0] as f64) * (4.0 / ts[1].max(1) as f64);
+        signatures.sort_by_key(|&(tick, _)| tick);
+        let ts = signatures[signatures.partition_point(|&(tick, _)| tick == 0) - 1].1;
+        let ticks_per_measure = |[n, d]: [u32; 2]| ppq * f64::from(n) * 4.0 / f64::from(d);
+        let mut meters = vec![(0, 1_u32, ticks_per_measure(ts))];
+        let mut previous_signature = ts;
+        for (tick, signature) in signatures.into_iter().filter(|&(tick, _)| tick != 0) {
+            if signature == previous_signature {
+                continue;
+            }
+            let (start, measure, length) = *meters.last().unwrap();
+            let elapsed = ((tick - start) as f64 / length).ceil() as u32;
+            meters.push((
+                tick,
+                measure.saturating_add(elapsed),
+                ticks_per_measure(signature),
+            ));
+            previous_signature = signature;
+        }
         let mut raw_notes: Vec<RawNote> = Vec::new();
         let multi_track = smf.tracks.len() > 2;
 
@@ -106,11 +124,17 @@ impl ScoreParser for MidiParser {
                                         .floor() as u32
                                         + 1
                                 } else {
-                                    (start_tick as f64 / ticks_per_measure).floor() as u32 + 1
+                                    let i = meters
+                                        .partition_point(|&(start, _, _)| start <= start_tick);
+                                    let (start, first_measure, length) = meters[i - 1];
+                                    first_measure.saturating_add(
+                                        ((start_tick - start) as f64 / length).floor() as u32,
+                                    )
                                 };
                                 raw_notes.push(RawNote {
                                     t_on,
                                     t_off,
+                                    tied_from_previous: false,
                                     midi: k.clamp(21, 108),
                                     hand,
                                     vel: on_vel,

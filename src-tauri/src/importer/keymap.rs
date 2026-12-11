@@ -2,7 +2,7 @@ use super::{RawNote, RawScore};
 use crate::types::{HandRole, KeymapEntry, LayoutMode, PlayMode, ScoreNote, SongData};
 use std::collections::{HashMap, HashSet};
 
-fn scancode_to_web_code(sc: u32) -> Option<&'static str> {
+pub(crate) fn scancode_to_web_code(sc: u32) -> Option<&'static str> {
     Some(match sc {
         0x01 => "Escape",
         0x02 => "Digit1", 0x03 => "Digit2", 0x04 => "Digit3", 0x05 => "Digit4",
@@ -176,7 +176,7 @@ pub fn build_song_variant(raw: &RawScore, slug: &str, layout: LayoutMode, mode: 
             if lh.len() >= 8 { lh } else { raw.notes.clone() }
         }
     };
-    let shift = best_transpose_to_white(&notes);
+    let shift = best_transpose_to_white(&raw.notes);
     for n in &mut notes {
         let shifted = (n.midi as i32 + shift).clamp(21, 108) as u8;
         n.midi = fold_to_playable_range(shifted, n.hand, layout);
@@ -287,6 +287,7 @@ pub fn build_song_variant(raw: &RawScore, slug: &str, layout: LayoutMode, mode: 
         score_notes.push(ScoreNote {
             t_on: (n.t_on * 10.0).round() / 10.0,
             t_off: (n.t_off * 10.0).round() / 10.0,
+            tied_from_previous: n.tied_from_previous,
             midi: n.midi,
             note_name: midi_name(n.midi),
             hand: n.hand,
