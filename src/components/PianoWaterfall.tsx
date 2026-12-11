@@ -149,7 +149,7 @@ export const PianoWaterfall: React.FC<PianoWaterfallProps> = React.memo(
 
         for (let i = 0; i < notes.length; i++) {
           const n = notes[i];
-          if (n.tOff < winStart) continue;
+          if (n.tOff < winStart || n.tiedFromPrevious) continue;
           if (n.tOn > winEnd) break;
 
           const playMidi = Math.max(startMidi, Math.min(endMidi, n.midi + transpose));
@@ -271,8 +271,15 @@ export const PianoWaterfall: React.FC<PianoWaterfallProps> = React.memo(
         }
       };
 
+      const resizeObserver = !isPlaying ? new ResizeObserver(() => {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = 0;
+        draw();
+      }) : null;
+      resizeObserver?.observe(canvas);
       draw();
       return () => {
+        resizeObserver?.disconnect();
         if (rafId) cancelAnimationFrame(rafId);
       };
     }, [notes, transpose, isPlaying, getPlaybackMs, pausedMs, geometries, cOctaves, startMidi, endMidi, lookaheadMs]);

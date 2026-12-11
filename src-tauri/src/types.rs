@@ -58,6 +58,8 @@ pub struct KeymapEntry {
 pub struct ScoreNote {
     pub t_on: f64,
     pub t_off: f64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tied_from_previous: bool,
     pub midi: u8,
     pub note_name: String,
     pub hand: u8,
@@ -167,8 +169,19 @@ pub struct AutoMidiNote {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct KeyUiTrace {
+    pub id: u64,
+    pub code: String,
+    pub down: bool,
+    pub sent_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EngineSnapshot {
     pub seq: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_trace: Option<KeyUiTrace>,
     pub is_playing: bool,
     pub current_ms: f64,
     pub total_duration_ms: f64,
@@ -188,7 +201,6 @@ pub struct EngineSnapshot {
 pub struct ImportSongResponse {
     pub catalog: Vec<SongCatalogItem>,
     pub song: SongData,
-    pub custom_lyrics: HashMap<String, String>,
     pub slug: String,
 }
 
@@ -196,7 +208,6 @@ pub struct ImportSongResponse {
 #[serde(rename_all = "camelCase")]
 pub struct SongSelectionPayload {
     pub song: SongData,
-    pub custom_lyrics: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -213,7 +224,6 @@ pub struct BootstrapPayload {
     pub settings: AppSettings,
     pub catalog: Vec<SongCatalogItem>,
     pub song: Option<SongData>,
-    pub custom_lyrics: HashMap<String, String>,
     pub midi_outputs: Vec<MidiOutputInfo>,
     pub snapshot: EngineSnapshot,
     pub migration_error: Option<String>,

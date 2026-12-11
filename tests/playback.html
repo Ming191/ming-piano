@@ -12,8 +12,11 @@ import { useKeyboardInput } from '/src/hooks/useKeyboardInput.ts';
 import { engineClient } from '/src/bridge/engineClient.ts';
 import { PianoKeys } from '/src/components/PianoKeys.tsx';
 import { PianoWaterfall } from '/src/components/PianoWaterfall.tsx';
+import { PlayerBar } from '/src/components/PlayerBar.tsx';
 import { MeasureGuide } from '/src/components/MeasureGuide.tsx';
 import '/src/index.css';
+import { getStrings } from '/src/i18n/index.ts';
+import '/src/m3.ts';
 const failures = [], calls = [];
 const check = (condition, name) => { if (!condition) failures.push(name); };
 engineClient.pcKeyDown = code => calls.push(['down', code]);
@@ -23,43 +26,35 @@ const {requestAnimationFrame: raf, cancelAnimationFrame: cancelRaf} = window;
 window.requestAnimationFrame = cb => { frames.set(++nextFrame, cb); return nextFrame; };
 window.cancelAnimationFrame = id => frames.delete(id);
 const root = createRoot(document.getElementById('root'));
-function Keyboard() {
-  useKeyboardInput();
-  return React.createElement(React.Fragment, null,
-    React.createElement('button', { id: 'control' }, 'Settings'),
-    React.createElement('div', { id: 'stage', tabIndex: 0, 'data-piano-stage': '' }, 'Piano'));
+const testKeymap = { Tab: {}, ArrowLeft: {} };
+function Keyboard({ keymap }) {
+  useKeyboardInput(keymap);
+  return null;
 }
+const key = (type, code, options = {}) => !window.dispatchEvent(new KeyboardEvent(type, { code, cancelable: true, ...options }));
 flushSync(() => root.render(React.createElement(Keyboard)));
-const control = document.getElementById('control');
-const stage = document.getElementById('stage');
-function tab(target, type, shiftKey = false) {
-  return !target.dispatchEvent(new KeyboardEvent(type, { code: 'Tab', key: 'Tab', bubbles: true, cancelable: true, shiftKey }));
-}
-control.focus();
-check(!tab(control, 'keydown'), 'Tab navigates from settings');
-check(!tab(control, 'keyup'), 'navigation keyup passes');
-check(calls.length === 0, 'navigation does not invoke engine');
-stage.focus();
-check(tab(stage, 'keydown'), 'Tab plays when piano stage has focus');
-control.focus();
-check(tab(control, 'keyup'), 'Tab note releases after focus changes');
-check(JSON.stringify(calls.splice(0)) === JSON.stringify([['down','Tab'],['up','Tab']]), 'Tab note on/off still work');
-stage.focus();
-check(!tab(stage, 'keydown', true), 'Shift+Tab can leave piano stage');
-check(!tab(stage, 'keyup', true), 'Shift+Tab keyup passes');
-for (const code of ['ArrowLeft', 'Space']) for (const type of ['keydown', 'keyup']) {
-  const e = new KeyboardEvent(type, { code, bubbles: true, cancelable: true }); window.dispatchEvent(e);
-  check(e.defaultPrevented, `${code} ${type} prevented`);
-}
-check(JSON.stringify(calls) === JSON.stringify([['down','ArrowLeft'],['up','ArrowLeft'],['down','Space'],['up','Space']]), 'arrow and space mapping');
+check(!key('keydown', 'Tab'), 'unmapped Tab keeps navigation');
+flushSync(() => root.render(React.createElement(Keyboard, { keymap: testKeymap })));
+check(!key('keydown', 'Tab', { shiftKey: true }), 'Shift+Tab keeps reverse navigation');
+check(key('keydown', 'Tab'), 'mapped Tab plays without stage focus');
+key('keyup', 'Tab');
+key('keydown', 'ArrowLeft');
+key('keydown', 'ArrowLeft', { repeat: true });
+window.dispatchEvent(new Event('blur'));
+check(JSON.stringify(calls) === JSON.stringify([['down','Tab'],['up','Tab'],['down','ArrowLeft'],['up','ArrowLeft']]), 'browser fallback plays once and releases on blur');
 const notes = [];
-flushSync(() => root.render(React.createElement(PianoKeys, {startMidi:60,endMidi:62,activeMidis:new Map(),keymap:{},showKeyLabels:false,onNoteOn:m => notes.push(['on',m]),onNoteOff:m => notes.push(['off',m])})));
+flushSync(() => root.render(React.createElement(PianoKeys, {startMidi:60,endMidi:62,activeMidis:new Map(),keymap:{PrintScreen:{midi:60,keyLabel:'Play'},ScrollLock:{midi:61,keyLabel:'Rec'}},showKeyLabels:true,onNoteOn:m => notes.push(['on',m]),onNoteOff:m => notes.push(['off',m])})));
 const black = document.querySelector('[title="C#4"]');
 black.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
 black.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
 const white = [...document.querySelectorAll('#root span')].find(e => e.textContent === 'D4').parentElement;
 white.dispatchEvent(new PointerEvent('pointerover', {bubbles:true}));
 check(JSON.stringify(notes) === JSON.stringify([['on',61],['off',61]]), 'black release does not start stray white note');
+notes.length = 0;
+for (const type of ['pointerdown', 'pointercancel']) black.dispatchEvent(new PointerEvent(type, {bubbles:true,pointerType:'touch',pointerId:1}));
+white.dispatchEvent(new PointerEvent('pointerover', {bubbles:true}));
+check(JSON.stringify(notes) === JSON.stringify([['on',61],['off',61]]), 'cancelled piano touch releases note and ends drag');
+check(document.getElementById('root').textContent.includes('PrtSc') && black.textContent.includes('ScrLk'), 'piano shows physical key labels');
 let position = 0; const getPlaybackMs = () => position;
 const score = [{midi:60,tOn:1000,tOff:1200,hand:0}];
 const render = (playing, pausedPosition) => flushSync(() => root.render(React.createElement(PianoWaterfall, {notes:score,transpose:0,isPlaying:playing,getPlaybackMs,pausedPosition,startMidi:60,endMidi:62})));
@@ -72,24 +67,111 @@ const before = canvas.toDataURL();
 render(false, 900);
 check(canvas.toDataURL() !== before, 'paused seek redraws explicit position');
 check(frames.size === 0, 'paused seek schedules no RAF');
+const canvasWidth = canvas.width;
+canvas.parentElement.style.width = '300px';
+await new Promise(resolve => raf(() => raf(resolve)));
+check(canvas.width !== canvasWidth && canvas.width === Math.floor(canvas.getBoundingClientRect().width * Math.min(2, devicePixelRatio)),
+  'paused waterfall redraws at new pixel size on resize');
 render(true, 900);
 check(frames.size === 1, 'resume starts one RAF');
 render(true, 1000);
 check(frames.size === 1, 'playing snapshot does not restart RAF');
-flushSync(() => root.render(null));
+const seeks = [], volumes = [];
+let finishVolume;
+const renderBar = (currentMs, volume = 1) => flushSync(() => root.render(React.createElement(PlayerBar, {
+  isPlaying: true, currentMs, totalDurationMs: 10000,
+  onSeek: ms => { seeks.push(ms); return new Promise(resolve => { finishSeek = resolve; }); },
+  onChangeVolume: v => { volumes.push(v); return new Promise(resolve => { finishVolume = resolve; }); },
+  speed: 1, transpose: 0, volume, currentMeasure: 1, currentChords: [], upcomingCue: [], t: getStrings('en'),
+})));
+let finishSeek;
+renderBar(1000);
 check(frames.size === 0, 'unmount cancels RAF');
 window.requestAnimationFrame = raf;
 window.cancelAnimationFrame = cancelRaf;
+const slider = document.querySelector('md-slider');
+const time = slider.previousElementSibling;
+await slider.updateComplete;
+const thumb = slider.shadowRoot.querySelector('input');
+const pointer = type => flushSync(() => thumb.dispatchEvent(new PointerEvent(type, {bubbles:true, composed:true, button:0, isPrimary:true})));
+const input = ms => {
+  thumb.valueAsNumber = ms;
+  flushSync(() => thumb.dispatchEvent(new Event('input', {bubbles:true, composed:true})));
+};
+pointer('pointerdown');
+input(4000);
+input(7000);
+renderBar(1100);
+await slider.updateComplete;
+check(thumb.valueAsNumber === 7000 && time.textContent === '0:07', `playback tick overwrites drag preview: ${thumb.valueAsNumber}, ${time.textContent}`);
+check(seeks.length === 0, `engine seeks during drag: ${seeks.join(', ')}`);
+pointer('pointerup');
+flushSync(() => thumb.dispatchEvent(new Event('change', {bubbles:true})));
+renderBar(1200);
+await slider.updateComplete;
+check(seeks.join(',') === '7000', `drag commits wrong seek: ${seeks.join(', ')}`);
+check(thumb.valueAsNumber === 7000, `thumb jumps before seek completes: ${thumb.valueAsNumber}`);
+pointer('pointerdown');
+input(3000);
+pointer('pointercancel');
+await slider.updateComplete;
+renderBar(1300);
+await slider.updateComplete;
+check(thumb.valueAsNumber === 7000 && seeks.length === 1, `cancelling second drag loses pending seek: ${thumb.valueAsNumber}`);
+finishSeek?.();
+await Promise.resolve();
+renderBar(7100);
+await slider.updateComplete;
+check(thumb.valueAsNumber === 7100, 'thumb follows playback after seek completes');
+pointer('pointerdown');
+input(2000);
+pointer('pointercancel');
+await slider.updateComplete;
+renderBar(7100);
+await slider.updateComplete;
+check(thumb.valueAsNumber === 7100 && seeks.length === 1, `cancelled drag restores playback without seeking: ${thumb.valueAsNumber}, ${time.textContent}, ${seeks.join(', ')}`);
+pointer('pointerdown');
+input(8000);
+input(7100);
+pointer('pointerup');
+await new Promise(requestAnimationFrame);
+renderBar(7200);
+await slider.updateComplete;
+check(thumb.valueAsNumber === 7200 && seeks.length === 1, 'release without a change resumes playback tracking');
+const volumeSlider = document.querySelectorAll('md-slider')[1];
+await volumeSlider.updateComplete;
+const volumeThumb = volumeSlider.shadowRoot.querySelector('input');
+const volumeEvent = event => flushSync(() => volumeThumb.dispatchEvent(event));
+volumeEvent(new PointerEvent('pointerdown', {bubbles:true, composed:true, button:0, isPrimary:true}));
+for (const value of [83, 59]) {
+  volumeThumb.valueAsNumber = value;
+  volumeEvent(new Event('input', {bubbles:true, composed:true}));
+}
+renderBar(7300, 0.83);
+await volumeSlider.updateComplete;
+check(volumeThumb.valueAsNumber === 59 && volumes.length === 0, `volume drag bounced to ${volumeThumb.valueAsNumber} or saved mid-drag`);
+volumeEvent(new PointerEvent('pointerup', {bubbles:true, composed:true, button:0, isPrimary:true}));
+volumeEvent(new Event('change', {bubbles:true}));
+renderBar(7400, 0.83);
+await volumeSlider.updateComplete;
+check(volumeThumb.valueAsNumber === 59 && volumes.join(',') === '0.59', `volume saves wrong value: ${volumes}`);
+finishVolume?.();
+await Promise.resolve();
+renderBar(7500, 0.59);
+await volumeSlider.updateComplete;
+check(volumeThumb.valueAsNumber === 59, 'volume stays at committed value');
 const guideSong = {
-  notes: [1, 2].map(measure => ({measure, tOn: measure * 500, hand: 0, keyLabel: 'A'})),
+  notes: [1, 2].map(measure => ({measure, tOn: measure * 500, hand: measure - 1, keyLabel: measure === 1 ? 'Play' : 'Rec'})),
   measureChords: {}, measureLyrics: {1: 'Một dòng lời hát', 2: 'Một dòng lời hát'},
 };
 const renderGuide = currentMeasure => flushSync(() => root.render(
   React.createElement('aside', {style: {width: 352, height: 400, display: 'flex', flexDirection: 'column'}},
-    React.createElement(MeasureGuide, {song: guideSong, currentMeasure, isPlaying: true, customLyrics: {}, showLyrics: true, onJumpToMs() {}}))));
+    React.createElement(MeasureGuide, {song: guideSong, currentMeasure, isPlaying: true, showLyrics: true, onJumpToMs() {}}))));
 renderGuide(1);
 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-const secondMeasure = document.querySelector('#root aside').firstElementChild.children[1];
+const [firstMeasure, secondMeasure] = document.querySelector('#root aside').firstElementChild.children;
+check(firstMeasure.textContent.includes('PrtSc') && secondMeasure.textContent.includes('ScrLk'),
+  'guide shows physical key labels for EveryonePiano aliases');
 const measureTop = secondMeasure.getBoundingClientRect().top;
 renderGuide(2);
 const shift = secondMeasure.getBoundingClientRect().top - measureTop;
@@ -98,7 +180,7 @@ check(shift === 0, `measure highlight shifts the next row by ${shift}px`);
 const longScore = await (await fetch('/data/test_tkl_full.json')).json();
 const renderScrollingGuide = currentMeasure => flushSync(() => root.render(
   React.createElement('aside', {style: {width: 352, height: 540, display: 'flex', flexDirection: 'column'}},
-    React.createElement(MeasureGuide, {song: longScore, currentMeasure, isPlaying: true, customLyrics: {}, showLyrics: true, showNoteNames: true}))));
+    React.createElement(MeasureGuide, {song: longScore, currentMeasure, isPlaying: true, showLyrics: true, showNoteNames: true}))));
 renderScrollingGuide(1);
 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 const guideList = document.querySelector('#root aside').firstElementChild;

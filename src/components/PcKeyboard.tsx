@@ -194,6 +194,8 @@ export const PcKeyboard: React.FC<PcKeyboardProps> = React.memo(
       return (
         <button
           key={k.code}
+          data-key-code={k.code}
+          data-key-active={isActive}
           type="button"
           disabled={!entry}
           onPointerDown={(e) => {

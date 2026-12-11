@@ -139,6 +139,18 @@ impl PlaybackController {
                     if auto_sustain {
                         audio.re_pedal();
                     }
+                    changed = true;
+                }
+                self.next_idx += 1;
+                if note.tied_from_previous
+                    && (cur_ms >= note.t_off
+                        || self.active_auto.iter().any(|active| {
+                            active.midi_transposed == midi_t
+                                && active.hand == note.hand
+                                && active.t_off == note.t_off
+                        }))
+                {
+                    continue;
                 }
                 audio.note_on(midi_t, vel);
                 self.active_auto.push(ActiveAutoNote {
@@ -147,7 +159,6 @@ impl PlaybackController {
                     web_code: note.web_code.clone(),
                     t_off: note.t_off,
                 });
-                self.next_idx += 1;
                 changed = true;
             }
         }
@@ -181,7 +192,10 @@ impl PlaybackController {
     }
 
     pub fn auto_codes(&self) -> Vec<String> {
-        self.active_auto.iter().map(|n| n.web_code.clone()).collect()
+        self.active_auto
+            .iter()
+            .map(|n| n.web_code.clone())
+            .collect()
     }
 
     pub fn auto_midis(&self) -> Vec<AutoMidiNote> {
@@ -192,5 +206,38 @@ impl PlaybackController {
                 hand: n.hand,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tie_continues_one_voice_and_can_start_at_a_seek_boundary() {
+        let song: SongData = serde_json::from_value(serde_json::json!({
+            "id": "tie", "title": "Tie", "bpm": 120, "timeSig": [4, 4],
+            "layout": "tkl", "mode": "full", "measureChords": {}, "measureLyrics": {}, "keymap": {},
+            "notes": [
+                {"tOn": 0, "tOff": 1000, "midi": 60, "noteName": "C4", "hand": 0,
+                 "vel": 60, "scancode": 30, "webCode": "KeyA", "keyLabel": "A", "measure": 1, "lyric": ""},
+                {"tOn": 500, "tOff": 1000, "midi": 60, "noteName": "C4", "hand": 0,
+                 "vel": 60, "scancode": 30, "webCode": "KeyA", "keyLabel": "A", "measure": 2, "lyric": "",
+                 "tiedFromPrevious": true}
+            ]
+        })).unwrap();
+        let audio = AudioRouter::new(None, 0.0);
+        let mut playback = PlaybackController::default();
+        playback.reset_for_song(Some(&song), &audio);
+        playback.is_playing = true;
+        playback.advance(0.0, 1.0, 0, false, false, Some(&song), &audio);
+        playback.advance(500.0, 1.0, 0, false, false, Some(&song), &audio);
+        assert_eq!(playback.active_auto.len(), 1);
+        assert_eq!(playback.current_measure(Some(&song)), 2);
+
+        playback.seek(500.0, Some(&song), &audio);
+        playback.advance(0.0, 1.0, 0, false, false, Some(&song), &audio);
+        assert_eq!(playback.active_auto.len(), 1);
+        assert_eq!(playback.active_auto[0].t_off, 1000.0);
     }
 }

@@ -81,6 +81,7 @@ impl ScoreParser for EopParser {
                         raw_notes.push(RawNote {
                             t_on,
                             t_off: t_ms.max(t_on + 40.0),
+                            tied_from_previous: false,
                             midi,
                             hand,
                             vel: on_vel,

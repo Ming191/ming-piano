@@ -19,12 +19,6 @@ export const engineClient = {
   selectSong: (slug: string, layout: LayoutMode, mode: PlayMode): Promise<SongSelectionPayload> =>
     invoke('select_song', { slug, layout, mode }),
 
-  saveCustomLyric: (
-    slug: string,
-    measureNum: number,
-    lyric: string,
-  ): Promise<Record<string, string>> => invoke('save_custom_lyric', { slug, measureNum, lyric }),
-
   importSongDialog: (): Promise<ImportSongResponse | null> => invoke('import_song_dialog'),
 
   deleteSong: (slug: string): Promise<ImportSongResponse> => invoke('delete_song', { slug }),
@@ -37,8 +31,8 @@ export const engineClient = {
   selectMidiOutput: (id: string): Promise<EngineSnapshot> =>
     invoke('select_midi_output', { id }),
 
-  loadSoundfont: (path: string | null): Promise<EngineSnapshot> =>
-    invoke('load_soundfont', { path }),
+  loadSoundfont: (chooseFile: boolean): Promise<[EngineSnapshot, string | null] | null> =>
+    invoke('load_soundfont', { chooseFile }),
 
   playToggle: (): Promise<EngineSnapshot> => invoke('play_toggle'),
 
@@ -49,6 +43,9 @@ export const engineClient = {
   pcKeyDown: (code: string): Promise<void> => invoke('pc_key_down', { code }),
 
   pcKeyUp: (code: string): Promise<void> => invoke('pc_key_up', { code }),
+
+  keyUiTrace: (id: number, seq: number, ipcMs: number, status: string, commitMs?: number, nextFrameMs?: number, active?: boolean): Promise<void> =>
+    invoke('key_ui_trace', { id, seq, ipcMs, status, commitMs, nextFrameMs, active }),
 
   pianoNoteOn: (midi: number): Promise<void> => invoke('piano_note_on', { midi }),
 

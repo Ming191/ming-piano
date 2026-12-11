@@ -29,7 +29,8 @@ pub struct AudioRouter {
 impl AudioRouter {
     pub fn new(initial_sf2: Option<PathBuf>, initial_volume: f32) -> Self {
         let native_synth = Arc::new(CpalSynthBackend::new(initial_sf2, initial_volume));
-        let active_backend: Arc<dyn SoundBackend> = Arc::clone(&native_synth) as Arc<dyn SoundBackend>;
+        let active_backend: Arc<dyn SoundBackend> =
+            Arc::clone(&native_synth) as Arc<dyn SoundBackend>;
         Self {
             native_synth,
             active_backend: RwLock::new(active_backend),
@@ -51,16 +52,26 @@ impl AudioRouter {
     }
 
     pub fn select_output(&self, id: &str) -> Result<(), String> {
-        self.panic();
-        let next: Arc<dyn SoundBackend> = if id == "native" || id.is_empty() {
-            Arc::clone(&self.native_synth) as Arc<dyn SoundBackend>
-        } else if id == "pianissimo" {
-            let res = self.resource_dir.read().unwrap().clone();
-            Arc::new(PianissimoBackend::spawn(res.as_deref())?)
-        } else {
-            Arc::new(MidiOutBackend::connect(id)?)
-        };
-        *self.active_backend.write().unwrap() = next;
+        self.switch_output(|| {
+            if id == "native" || id.is_empty() {
+                Ok(Arc::clone(&self.native_synth) as Arc<dyn SoundBackend>)
+            } else if id == "pianissimo" {
+                let res = self.resource_dir.read().unwrap().clone();
+                Ok(Arc::new(PianissimoBackend::spawn(res.as_deref())?))
+            } else {
+                Ok(Arc::new(MidiOutBackend::connect(id)?))
+            }
+        })
+    }
+
+    fn switch_output(
+        &self,
+        open: impl FnOnce() -> Result<Arc<dyn SoundBackend>, String>,
+    ) -> Result<(), String> {
+        let next = open()?;
+        let mut active = self.active_backend.write().unwrap();
+        active.panic();
+        *active = next;
         Ok(())
     }
 
@@ -95,8 +106,66 @@ impl AudioRouter {
     pub fn set_volume(&self, volume: f32) {
         self.active_backend.read().unwrap().set_volume(volume);
     }
+}
 
-    pub fn panic(&self) {
-        self.active_backend.read().unwrap().panic();
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::BTreeSet, sync::Mutex};
+
+    #[derive(Default)]
+    struct TestOutput(Mutex<BTreeSet<u8>>);
+
+    impl SoundBackend for TestOutput {
+        fn kind(&self) -> &'static str {
+            "test"
+        }
+        fn note_on(&self, midi: u8, _: u8) {
+            self.0.lock().unwrap().insert(midi);
+        }
+        fn note_off(&self, midi: u8) {
+            self.0.lock().unwrap().remove(&midi);
+        }
+        fn set_sustain(&self, _: bool) {}
+        fn re_pedal(&self) {}
+        fn set_volume(&self, _: f32) {}
+        fn panic(&self) {
+            self.0.lock().unwrap().clear();
+        }
+    }
+
+    #[test]
+    fn note_played_during_output_open_does_not_stick_on_old_output() {
+        let router = AudioRouter::new(None, 0.0);
+        let old = Arc::new(TestOutput::default());
+        *router.active_backend.write().unwrap() = old.clone();
+        router.note_on(60, 60);
+
+        router
+            .switch_output(|| {
+                // Playback can submit a note while the output driver is opening.
+                router.note_on(64, 60);
+                Ok(Arc::new(TestOutput::default()))
+            })
+            .unwrap();
+        router.note_off(64);
+
+        let remaining = old.0.lock().unwrap().clone();
+        assert!(remaining.is_empty(), "old output still holds {remaining:?}");
+    }
+
+    #[test]
+    fn failed_output_open_does_not_clear_current_notes() {
+        let router = AudioRouter::new(None, 0.0);
+        let old = Arc::new(TestOutput::default());
+        *router.active_backend.write().unwrap() = old.clone();
+        router.note_on(60, 60);
+
+        assert!(router
+            .switch_output(|| Err("output unavailable".into()))
+            .is_err());
+        assert!(old.0.lock().unwrap().contains(&60));
+        router.note_off(60);
+        assert!(old.0.lock().unwrap().is_empty());
     }
 }

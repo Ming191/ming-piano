@@ -2,14 +2,16 @@ pub mod audio;
 pub mod db;
 mod engine;
 pub mod importer;
-mod keyhook;
+#[cfg(any(windows, test))]
+mod raw_keyboard;
 mod score;
 mod settings;
 pub mod types;
 
 use engine::AppEngine;
-use std::collections::HashMap;
 use std::sync::Arc;
+#[cfg(windows)]
+use tauri::Manager;
 use tauri::State;
 use types::{
     AppSettings, BootstrapPayload, EngineSnapshot, ImportSongResponse, LayoutMode, MidiOutputInfo,
@@ -30,19 +32,6 @@ async fn select_song(
 ) -> Result<SongSelectionPayload, String> {
     let eng = Arc::clone(&engine);
     tauri::async_runtime::spawn_blocking(move || eng.select_song(slug, layout, mode))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-async fn save_custom_lyric(
-    engine: State<'_, Arc<AppEngine>>,
-    slug: String,
-    measure_num: u32,
-    lyric: String,
-) -> Result<HashMap<String, String>, String> {
-    let eng = Arc::clone(&engine);
-    tauri::async_runtime::spawn_blocking(move || eng.save_custom_lyric(slug, measure_num, lyric))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -92,12 +81,23 @@ async fn select_midi_output(
 #[tauri::command]
 async fn load_soundfont(
     engine: State<'_, Arc<AppEngine>>,
-    path: Option<String>,
-) -> Result<EngineSnapshot, String> {
+    choose_file: bool,
+) -> Result<Option<(EngineSnapshot, Option<String>)>, String> {
     let eng = Arc::clone(&engine);
-    tauri::async_runtime::spawn_blocking(move || eng.load_soundfont(path))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = if choose_file {
+            let Some(file) = rfd::FileDialog::new().add_filter("SoundFont", &["sf2"]).pick_file() else {
+                return Ok(None);
+            };
+            Some(file.into_os_string().into_string().map_err(|_| "Invalid SoundFont path")?)
+        } else {
+            None
+        };
+        let snapshot = eng.load_soundfont(path.clone())?;
+        Ok(Some((snapshot, path)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -117,12 +117,27 @@ fn seek_ms(engine: State<'_, Arc<AppEngine>>, ms: f64) -> EngineSnapshot {
 
 #[tauri::command]
 fn pc_key_down(engine: State<'_, Arc<AppEngine>>, code: String) {
-    engine.pc_key_down(&code, "ui");
+    engine.pc_key(&code, true, "ui", None);
 }
 
 #[tauri::command]
 fn pc_key_up(engine: State<'_, Arc<AppEngine>>, code: String) {
-    engine.pc_key_up(&code, "ui");
+    engine.pc_key(&code, false, "ui", None);
+}
+
+#[tauri::command]
+fn key_ui_trace(
+    id: u64,
+    seq: u64,
+    ipc_ms: i64,
+    commit_ms: Option<f64>,
+    next_frame_ms: Option<f64>,
+    active: Option<bool>,
+    status: &str,
+) {
+    if cfg!(debug_assertions) && std::env::var_os("MING_PIANO_TRACE_KEYS").is_some() {
+        eprintln!("[key-ui-trace] id={id} seq={seq} status={status} ipc_ms={ipc_ms} commit_ms={commit_ms:?} next_frame_ms={next_frame_ms:?} active={active:?}");
+    }
 }
 
 #[tauri::command]
@@ -144,15 +159,17 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(engine)
         .setup(move |app| {
-            let handle = app.handle().clone();
-            engine_for_setup.attach_app(handle.clone());
-            keyhook::start_key_hook(handle, Arc::clone(&engine_for_setup));
+            engine_for_setup.attach_app(app.handle().clone());
+            #[cfg(windows)]
+            {
+                let window = app.get_webview_window("main").ok_or("Main window missing")?;
+                raw_keyboard::start(window.hwnd()?.0.cast(), Arc::clone(&engine_for_setup))?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_bootstrap,
             select_song,
-            save_custom_lyric,
             import_song_dialog,
             delete_song,
             update_settings,
@@ -164,6 +181,7 @@ pub fn run() {
             seek_ms,
             pc_key_down,
             pc_key_up,
+            key_ui_trace,
             piano_note_on,
             piano_note_off,
         ])

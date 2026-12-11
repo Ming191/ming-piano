@@ -27,6 +27,7 @@ export interface KeymapEntry {
 export interface ScoreNote {
   tOn: number;
   tOff: number;
+  tiedFromPrevious?: boolean;
   midi: number;
   noteName: string;
   hand: 0 | 1;
@@ -83,6 +84,7 @@ export interface AutoMidiNote {
 
 export interface EngineSnapshot {
   seq: number;
+  keyTrace?: { id: number; code: string; down: boolean; sentMs: number };
   isPlaying: boolean;
   currentMs: number;
   totalDurationMs: number;
@@ -99,13 +101,11 @@ export interface EngineSnapshot {
 
 export interface SongSelectionPayload {
   song: SongData;
-  customLyrics: Record<string, string>;
 }
 
 export interface ImportSongResponse {
   catalog: SongCatalogItem[];
   song: SongData;
-  customLyrics: Record<string, string>;
   slug: string;
 }
 
@@ -119,7 +119,6 @@ export interface BootstrapPayload {
   settings: AppSettings;
   catalog: SongCatalogItem[];
   song: SongData | null;
-  customLyrics: Record<string, string>;
   midiOutputs: MidiOutputInfo[];
   snapshot: EngineSnapshot;
   migrationError: string | null;

@@ -3,25 +3,30 @@ mod library;
 mod playback;
 
 use crate::audio::AudioRouter;
-use crate::db::{
-    get_custom_lyrics_from_db, migrate_legacy_json, open_default_db, save_custom_lyric_to_db,
-    save_settings_to_db,
-};
+use crate::db::{migrate_legacy_json, open_default_db, save_settings_to_db};
 use crate::settings::{apply_patch, load_settings};
 use crate::types::{
-    AppSettings, BootstrapPayload, EngineSnapshot, ImportSongResponse, LayoutMode, LogEventPayload,
+    AppSettings, BootstrapPayload, EngineSnapshot, ImportSongResponse, KeyUiTrace, LayoutMode, LogEventPayload,
     MidiOutputInfo, PlayMode, SettingsPatch, SongSelectionPayload,
 };
 use input::InputController;
 use library::SongLibrary;
 use playback::PlaybackController;
 use rusqlite::Connection;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+
+pub(crate) struct KeyTrace {
+    pub id: u64,
+    pub message_age_ms: u32,
+    pub received_at: Instant,
+    pub vk: u16,
+    pub scan: u16,
+    pub flags: u16,
+}
 
 struct EngineInner {
     app: Option<AppHandle>,
@@ -178,6 +183,7 @@ impl AppEngine {
     fn build_snapshot(&self, guard: &EngineInner) -> EngineSnapshot {
         EngineSnapshot {
             seq: self.seq.fetch_add(1, Ordering::SeqCst) + 1,
+            key_trace: None,
             is_playing: guard.playback.is_playing,
             current_ms: guard.playback.current_ms,
             total_duration_ms: guard.playback.total_duration_ms,
@@ -222,12 +228,10 @@ impl AppEngine {
 
     pub fn get_bootstrap(&self) -> BootstrapPayload {
         let guard = self.inner.lock().unwrap();
-        let custom_lyrics = get_custom_lyrics_from_db(&guard.db, &guard.settings.selected_slug);
         BootstrapPayload {
             settings: guard.settings.clone(),
             catalog: guard.library.catalog.clone(),
             song: guard.library.active_song.clone(),
-            custom_lyrics,
             midi_outputs: AudioRouter::list_midi_outputs(),
             snapshot: self.build_snapshot(&guard),
             migration_error: self.migration_error.clone(),
@@ -242,7 +246,6 @@ impl AppEngine {
     ) -> Result<SongSelectionPayload, String> {
         let mut guard = self.inner.lock().unwrap();
         let song = guard.library.load_variant(&guard.db, &slug, layout, mode)?;
-        let custom_lyrics = get_custom_lyrics_from_db(&guard.db, &slug);
 
         {
             let EngineInner {
@@ -269,19 +272,7 @@ impl AppEngine {
         self.emit_snapshot(&guard);
         Ok(SongSelectionPayload {
             song,
-            custom_lyrics,
         })
-    }
-
-    pub fn save_custom_lyric(
-        &self,
-        slug: String,
-        measure_num: u32,
-        lyric: String,
-    ) -> Result<HashMap<String, String>, String> {
-        let guard = self.inner.lock().unwrap();
-        save_custom_lyric_to_db(&guard.db, &slug, measure_num, &lyric)?;
-        Ok(get_custom_lyrics_from_db(&guard.db, &slug))
     }
 
     pub fn import_song_dialog(&self) -> Result<Option<ImportSongResponse>, String> {
@@ -316,7 +307,6 @@ impl AppEngine {
             (item.title, slug, song)
         };
         self.persist_after_action(&guard);
-        let custom_lyrics = get_custom_lyrics_from_db(&guard.db, &slug);
         let catalog = guard.library.catalog.clone();
         self.emit_log(
             &guard,
@@ -328,7 +318,6 @@ impl AppEngine {
         Ok(ImportSongResponse {
             catalog,
             song,
-            custom_lyrics,
             slug,
         })
     }
@@ -365,14 +354,12 @@ impl AppEngine {
         };
         self.persist_after_action(&guard);
 
-        let custom_lyrics = get_custom_lyrics_from_db(&guard.db, &next_slug);
         let catalog = guard.library.catalog.clone();
         self.emit_log(&guard, "info", "delete", format!("Deleted {}", slug));
         self.emit_snapshot(&guard);
         Ok(ImportSongResponse {
             catalog,
             song,
-            custom_lyrics,
             slug: next_slug,
         })
     }
@@ -470,26 +457,65 @@ impl AppEngine {
         self.emit_snapshot(&guard)
     }
 
-    pub fn pc_key_down(&self, raw_code: &str, source: &str) {
+    pub fn pc_key(&self, raw_code: &str, down: bool, source: &str, trace: Option<KeyTrace>) {
+        let start = trace.as_ref().map(|_| Instant::now());
         let mut guard = self.inner.lock().unwrap();
-        let transpose = guard.settings.transpose;
-        let EngineInner {
-            ref library,
-            ref mut input,
-            ..
-        } = *guard;
-        if let Some((code, Some(detail))) =
+        let locked = start.map(|_| Instant::now());
+        let outcome = if down {
+            let transpose = guard.settings.transpose;
+            let EngineInner { ref library, ref mut input, .. } = *guard;
             input.key_down(raw_code, library.active_song.as_ref(), transpose, &self.audio)
-        {
-            self.emit_log(&guard, "input", "keyDown", format!("{} -> {} [{}]", code, detail, source));
-            self.emit_snapshot(&guard);
+                .map(Some)
+        } else {
+            let always_sustain = guard.settings.always_sustain;
+            if guard.input.key_up(raw_code, always_sustain, &self.audio) {
+                Ok(None)
+            } else {
+                Err("not-held")
+            }
+        };
+        let processed = start.map(|_| Instant::now());
+        if let Ok(Some((code, detail))) = &outcome {
+            self.emit_log(&guard, "input", "keyDown", format!("{code} -> {detail} [{source}]"));
+        }
+        let seq = outcome.is_ok().then(|| {
+            let Some(trace) = &trace else { return self.emit_snapshot(&guard).seq };
+            let mut snap = self.build_snapshot(&guard);
+            snap.key_trace = Some(KeyUiTrace {
+                id: trace.id,
+                code: raw_code.to_owned(),
+                down,
+                sent_ms: std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64,
+            });
+            let seq = snap.seq;
+            if let Some(app) = &guard.app {
+                let _ = app.emit("engine-state", snap);
+            }
+            seq
+        });
+        if let (Some(trace), Some(start), Some(locked), Some(processed)) = (trace, start, locked, processed) {
+            let emitted = Instant::now();
+            let backend = self.audio.backend_label();
+            drop(guard);
+            let direction = if down { "down" } else { "up" };
+            let result = outcome.err().unwrap_or("accepted");
+            let unix_ms = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis();
+            eprintln!(
+                "[key-trace] unix_ms={unix_ms} id={} {raw_code} {direction} vk={:#04x} scan={:#04x} flags={:#04x} result={result} seq={seq:?} backend={backend} msg_age_ms={} dispatch_us={} lock_us={} engine_us={} emit_us={}",
+                trace.id, trace.vk, trace.scan, trace.flags, trace.message_age_ms,
+                start.duration_since(trace.received_at).as_micros(),
+                locked.duration_since(start).as_micros(),
+                processed.duration_since(locked).as_micros(),
+                emitted.duration_since(processed).as_micros(),
+            );
         }
     }
 
-    pub fn pc_key_up(&self, raw_code: &str, _source: &str) {
+    #[cfg(windows)]
+    pub fn release_keyboard(&self) {
         let mut guard = self.inner.lock().unwrap();
         let always_sustain = guard.settings.always_sustain;
-        if guard.input.key_up(raw_code, always_sustain, &self.audio) {
+        if guard.input.release_keyboard(always_sustain, &self.audio) {
             self.emit_snapshot(&guard);
         }
     }

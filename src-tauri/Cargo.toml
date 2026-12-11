@@ -28,5 +28,8 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
+  "Win32_System_SystemInformation",
+  "Win32_UI_Input",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
