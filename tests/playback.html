@@ -12,11 +12,14 @@ import { useKeyboardInput } from '/src/hooks/useKeyboardInput.ts';
 import { engineClient } from '/src/bridge/engineClient.ts';
 import { PianoKeys } from '/src/components/PianoKeys.tsx';
 import { PianoWaterfall } from '/src/components/PianoWaterfall.tsx';
+import { MeasureGuide } from '/src/components/MeasureGuide.tsx';
+import '/src/index.css';
 const failures = [], calls = [];
 const check = (condition, name) => { if (!condition) failures.push(name); };
 engineClient.pcKeyDown = code => calls.push(['down', code]);
 engineClient.pcKeyUp = code => calls.push(['up', code]);
 const frames = new Map(); let nextFrame = 0;
+const {requestAnimationFrame: raf, cancelAnimationFrame: cancelRaf} = window;
 window.requestAnimationFrame = cb => { frames.set(++nextFrame, cb); return nextFrame; };
 window.cancelAnimationFrame = id => frames.delete(id);
 const root = createRoot(document.getElementById('root'));
@@ -73,7 +76,41 @@ render(true, 900);
 check(frames.size === 1, 'resume starts one RAF');
 render(true, 1000);
 check(frames.size === 1, 'playing snapshot does not restart RAF');
-root.unmount();
+flushSync(() => root.render(null));
 check(frames.size === 0, 'unmount cancels RAF');
+window.requestAnimationFrame = raf;
+window.cancelAnimationFrame = cancelRaf;
+const guideSong = {
+  notes: [1, 2].map(measure => ({measure, tOn: measure * 500, hand: 0, keyLabel: 'A'})),
+  measureChords: {}, measureLyrics: {1: 'Một dòng lời hát', 2: 'Một dòng lời hát'},
+};
+const renderGuide = currentMeasure => flushSync(() => root.render(
+  React.createElement('aside', {style: {width: 352, height: 400, display: 'flex', flexDirection: 'column'}},
+    React.createElement(MeasureGuide, {song: guideSong, currentMeasure, isPlaying: true, customLyrics: {}, showLyrics: true, onJumpToMs() {}}))));
+renderGuide(1);
+await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+const secondMeasure = document.querySelector('#root aside').firstElementChild.children[1];
+const measureTop = secondMeasure.getBoundingClientRect().top;
+renderGuide(2);
+const shift = secondMeasure.getBoundingClientRect().top - measureTop;
+check(shift === 0, `measure highlight shifts the next row by ${shift}px`);
+
+const longScore = await (await fetch('/data/test_tkl_full.json')).json();
+const renderScrollingGuide = currentMeasure => flushSync(() => root.render(
+  React.createElement('aside', {style: {width: 352, height: 540, display: 'flex', flexDirection: 'column'}},
+    React.createElement(MeasureGuide, {song: longScore, currentMeasure, isPlaying: true, customLyrics: {}, showLyrics: true, showNoteNames: true}))));
+renderScrollingGuide(1);
+await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+const guideList = document.querySelector('#root aside').firstElementChild;
+renderScrollingGuide(7);
+await new Promise(resolve => setTimeout(resolve, 650));
+const scrollAtSeven = guideList.scrollTop;
+renderScrollingGuide(8);
+await new Promise(resolve => setTimeout(resolve, 650));
+const barEight = guideList.querySelector('[title="Phát từ ô nhịp 8"]').closest('.rounded-2xl').getBoundingClientRect();
+const listBounds = guideList.getBoundingClientRect();
+check(guideList.scrollTop > scrollAtSeven && barEight.top >= listBounds.top && barEight.bottom <= listBounds.bottom,
+  `guide jumps away during forward playback: scroll ${scrollAtSeven} to ${guideList.scrollTop}`);
+root.unmount();
 document.getElementById('result').textContent = failures.length ? 'FAIL: ' + failures.join('; ') : 'PASS';
 </script>

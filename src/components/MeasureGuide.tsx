@@ -59,7 +59,7 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
     return (
       <div
         ref={rowRef}
-        className="rounded-2xl px-3.5 py-2.5 border transition-colors flex flex-col gap-2"
+        className="shrink-0 rounded-2xl px-3.5 py-2.5 border transition-colors flex flex-col gap-2"
         style={{
           background: isCurrent ? 'var(--md-surface-container)' : 'var(--md-surface)',
           borderColor: isCurrent ? 'var(--md-primary)' : 'var(--md-outline-variant)',
@@ -103,8 +103,8 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
               contentEditable
               suppressContentEditableWarning
               onBlur={(e) => onLyricEdit(mNum, e.currentTarget.textContent ?? '')}
-              className={`px-2.5 py-1 rounded-lg outline-none focus:ring-1 min-h-[28px] transition-opacity ${
-                isCurrent ? 'text-base font-semibold opacity-100' : 'text-sm font-medium opacity-75'
+              className={`px-2.5 py-1 rounded-lg outline-none focus:ring-1 min-h-[28px] text-sm font-medium transition-opacity ${
+                isCurrent ? 'opacity-100' : 'opacity-75'
               }`}
               style={{
                 background: 'var(--md-surface-low)',
