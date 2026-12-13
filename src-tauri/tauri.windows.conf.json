@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "resources/vst32-bridge.exe": "vst32-bridge.exe"
+    }
+  }
+}

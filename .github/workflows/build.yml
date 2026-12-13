@@ -1,46 +1,102 @@
 name: Build Desktop
 
 on:
+  pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
+    tags: ['v*']
   workflow_dispatch:
 
-jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: ubuntu-22.04
-            target: linux
-          - platform: windows-latest
-            target: windows
+permissions:
+  contents: read
 
-    runs-on: ${{ matrix.platform }}
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
+      - run: npm run lint -- --deny-warnings
+      - run: npm run build
+      - run: npm run test:types
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+        env:
+          PLAYWRIGHT_BUNDLED_CHROMIUM: '1'
 
+  desktop:
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-
+        with:
+          components: rustfmt, clippy
       - name: Install Linux dependencies
-        if: matrix.target == 'linux'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
-
-      - run: npm ci
-      - run: npm run tauri build
-
-      - uses: actions/upload-artifact@v4
+      - name: Build the Windows x86 bridge from this checkout
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $target = 'i686-pc-windows-msvc'
+          rustup target add $target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked --release --manifest-path vst32-bridge/Cargo.toml --target $target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dest = 'src-tauri/resources/vst32-bridge.exe'
+          New-Item -ItemType Directory -Force src-tauri/resources | Out-Null
+          Copy-Item "vst32-bridge/target/$target/release/vst32-bridge.exe" $dest -Force
+          @{ commit = $env:GITHUB_SHA; target = $target; sha256 = (Get-FileHash $dest -Algorithm SHA256).Hash } |
+            ConvertTo-Json | Set-Content bridge-provenance.json
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'pull_request'
         with:
-          name: ming-piano-${{ matrix.target }}
+          node-version: 22
+          cache: npm
+      - if: github.event_name != 'pull_request'
+        run: npm ci
+      - if: github.event_name != 'pull_request'
+        run: npm run tauri build
+      - name: Verify Windows release resources and installer
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          $release = 'src-tauri/target/release'
+          $expected = Get-Content bridge-provenance.json -Raw | ConvertFrom-Json
+          $hash = (Get-FileHash "$release/vst32-bridge.exe" -Algorithm SHA256).Hash
+          if ($hash -ne $expected.sha256) { throw 'Release bridge differs from the x86 build' }
+          if (!(Test-Path "$release/ming-piano.exe")) { throw 'Missing desktop executable' }
+          if (!(Get-ChildItem "$release/bundle" -Recurse -File -Include *.msi,*.exe)) {
+            throw 'Missing Windows installer'
+          }
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: ming-piano-${{ runner.os }}
           path: |
             src-tauri/target/release/bundle/**
             src-tauri/target/release/ming-piano.exe
             src-tauri/target/release/ming-piano
-          if-no-files-found: ignore
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: bridge-x86-${{ github.sha }}
+          path: |
+            bridge-provenance.json
+            src-tauri/resources/vst32-bridge.exe
+          if-no-files-found: error

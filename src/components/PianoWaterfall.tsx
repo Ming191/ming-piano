@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import type { ScoreNote } from '../types';
+import type { ScoreNote } from '../desktop/contracts';
 
 const BLACK_SET = new Set([1, 3, 6, 8, 10]);
 
@@ -152,7 +152,8 @@ export const PianoWaterfall: React.FC<PianoWaterfallProps> = React.memo(
           if (n.tOff < winStart || n.tiedFromPrevious) continue;
           if (n.tOn > winEnd) break;
 
-          const playMidi = Math.max(startMidi, Math.min(endMidi, n.midi + transpose));
+          // Outside the viewport is not the same pitch as its nearest edge.
+          const playMidi = n.midi + transpose;
           const geo = geometries.get(playMidi);
           if (!geo) continue;
 

@@ -2375,6 +2375,7 @@ name = "ming-piano"
 version = "1.0.0"
 dependencies = [
  "cpal",
+ "crossbeam-channel",
  "dirs 5.0.1",
  "midir",
  "midly",

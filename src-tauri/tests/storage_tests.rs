@@ -1,13 +1,15 @@
-use ming_piano_lib::{db, importer::import_score_file_to_db, types};
+use ming_piano_lib::{
+    adapters::persistence::{db, settings},
+    types,
+};
+mod common;
+use common::import_score_file_to_db;
 use std::{
     fs,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 use types::{LayoutMode, PlayMode, SettingsPatch};
-
-#[path = "../src/settings.rs"]
-mod settings;
 
 struct Scratch(PathBuf);
 impl Scratch {
@@ -42,6 +44,7 @@ fn importing_colliding_titles_keeps_both_songs() {
     let (second, _) =
         import_score_file_to_db(&tmp.score("two.musicxml", "海"), &mut conn, &[]).unwrap();
     let titles: Vec<_> = db::list_user_songs_from_db(&conn)
+        .unwrap()
         .into_iter()
         .map(|item| item.title)
         .collect();
@@ -88,7 +91,7 @@ fn legacy_migration_preserves_sources_and_can_retry() {
         "migration removed unrecovered source"
     );
     assert!(
-        db::list_user_songs_from_db(&conn).is_empty(),
+        db::list_user_songs_from_db(&conn).unwrap().is_empty(),
         "partial song should not be visible"
     );
     fs::write(&corrupt, serde_json::to_vec(&variants[1]).unwrap()).unwrap();
@@ -106,16 +109,54 @@ fn legacy_migration_preserves_sources_and_can_retry() {
     db::delete_user_song_from_db(&conn, &slug).unwrap();
     db::migrate_legacy_songs(&mut conn, &legacy).unwrap();
     assert!(
-        db::list_user_songs_from_db(&conn).is_empty(),
+        db::list_user_songs_from_db(&conn).unwrap().is_empty(),
         "completed migration resurrected a deleted song"
     );
+}
+
+#[test]
+fn label_mode_preserves_legacy_preferences_and_round_trips() {
+    let tmp = Scratch::new();
+    let conn = db::open_db_at(&tmp.0.join("test.db")).unwrap();
+    for (legacy, explicit, expected) in [
+        (None, None, "keys"),
+        (Some(false), None, "keys"),
+        (Some(true), Some("notes"), "notes"),
+        (Some(true), None, "both"),
+    ] {
+        let mut old = serde_json::to_value(types::AppSettings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("labelMode");
+        old.as_object_mut().unwrap().remove("showNoteNames");
+        if let Some(value) = legacy {
+            old["showNoteNames"] = value.into();
+        }
+        if let Some(value) = explicit {
+            old["labelMode"] = value.into();
+        }
+        old["dark"] = true.into();
+        conn.execute(
+            "INSERT OR REPLACE INTO app_settings (id, json) VALUES (1, ?1)",
+            [old.to_string()],
+        )
+        .unwrap();
+        db::migrate_label_mode(&conn).unwrap();
+        let loaded = settings::load_settings(&conn).unwrap();
+        assert!(loaded.dark);
+        assert_eq!(serde_json::to_value(loaded).unwrap()["labelMode"], expected);
+    }
+    let mut loaded = settings::load_settings(&conn).unwrap();
+    let patch = serde_json::from_str(r#"{"labelMode":"notes"}"#).unwrap();
+    settings::apply_patch(&conn, &mut loaded, patch).unwrap();
+    let stored = serde_json::to_value(settings::load_settings(&conn).unwrap()).unwrap();
+    assert_eq!(stored["labelMode"], "notes");
+    assert_eq!(stored["dark"], true);
 }
 
 #[test]
 fn blocked_settings_write_reports_failure() {
     let tmp = Scratch::new();
     let conn = db::open_db_at(&tmp.0.join("test.db")).unwrap();
-    let mut prefs = settings::load_settings(&conn);
+    let mut prefs = settings::load_settings(&conn).unwrap();
     db::save_settings_to_db(&conn, &prefs).unwrap();
     conn.pragma_update(None, "query_only", true).unwrap();
     let result = settings::apply_patch(
@@ -131,5 +172,19 @@ fn blocked_settings_write_reports_failure() {
         "SQLite rejected the write but no error was returned"
     );
     assert_eq!(prefs.speed, 1.0);
-    assert_eq!(settings::load_settings(&conn).speed, 1.0);
+    assert_eq!(settings::load_settings(&conn).unwrap().speed, 1.0);
+}
+
+#[test]
+fn isolated_profile_rejects_relative_paths_and_skips_migration() {
+    assert!(db::open_profile(Some(std::path::Path::new("relative"))).is_err());
+    let dir = Scratch::new();
+    let (db, error) = db::open_profile(Some(&dir.0)).unwrap();
+    assert!(error.is_none());
+    assert!(dir.0.join("ming-piano.db").is_file());
+    let version: i64 = db
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 0);
+    assert!(db::load_settings_from_db(&db).unwrap().is_none());
 }

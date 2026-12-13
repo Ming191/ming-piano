@@ -1,6 +1,7 @@
-import React, { useMemo, useRef } from 'react';
-import type { KeymapEntry } from '../types';
-import { formatKeyLabel } from '../utils/keyFormat';
+import { practiceLabels } from '../features/keyboard/layout';
+import React, { useEffect, useMemo, useRef } from 'react';
+import type { KeymapEntry, LabelMode } from '../desktop/contracts';
+import { formatPracticeLabel } from '../utils/keyFormat';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const BLACK_SET = new Set([1, 3, 6, 8, 10]);
@@ -14,10 +15,10 @@ interface PianoKeysProps {
   endMidi?: number;
   activeMidis: Map<number, 'rh' | 'lh' | 'user'>;
   keymap: Record<string, KeymapEntry>;
-  showKeyLabels: boolean;
+  labelMode: LabelMode;
   attachedTop?: boolean;
-  onNoteOn: (midi: number) => void;
-  onNoteOff: (midi: number) => void;
+  onNoteOn: (midi: number, pointerId: number) => void;
+  onNoteOff: (midi: number, pointerId: number) => void;
 }
 
 export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
@@ -25,18 +26,68 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
   endMidi = 96,   // C7 (61 keys cleanly fits desktop width)
   activeMidis,
   keymap,
-  showKeyLabels,
+  labelMode,
   attachedTop = false,
   onNoteOn,
   onNoteOff,
 }) => {
-  const pointerDownRef = useRef(false);
+  // Each finger owns its own note. Release the previous pitch before a slide.
+  const pointers = useRef(new Map<number, number | null>());
+  useEffect(() => {
+    const held = pointers.current;
+    const clear = () => {
+      for (const [id, note] of held) if (note != null) onNoteOff(note, id);
+      held.clear();
+    };
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('blur', clear);
+      clear();
+    };
+  }, [onNoteOff, keymap]);
+
+  function release({ pointerId }: React.PointerEvent) {
+    const pitch = pointers.current.get(pointerId);
+    pointers.current.delete(pointerId);
+    if (pitch != null) onNoteOff(pitch, pointerId);
+  }
+
+  function pointerEvents(midi: number) {
+    function press(e: React.PointerEvent<HTMLDivElement>) {
+      const id = e.pointerId;
+      if (pointers.current.get(id) === midi) return;
+      release(e);
+      pointers.current.set(id, midi);
+      onNoteOn(midi, id);
+    }
+    return {
+      onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+        e.preventDefault();
+        // Touch normally captures the first target and hides enter/leave while sliding.
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+        press(e);
+      },
+      onPointerEnter(e: React.PointerEvent<HTMLDivElement>) {
+        if (pointers.current.has(e.pointerId)) press(e);
+      },
+      onPointerLeave(e: React.PointerEvent<HTMLDivElement>) {
+        if (pointers.current.get(e.pointerId) !== midi) return;
+        pointers.current.set(e.pointerId, null);
+        onNoteOff(midi, e.pointerId);
+      },
+    };
+  }
 
   const keyLabelByMidi = useMemo(() => {
     const map = new Map<number, string>();
-    for (const entry of Object.values(keymap)) {
-      if (!map.has(entry.midi)) {
-        map.set(entry.midi, formatKeyLabel(entry.keyLabel));
+    // Rust serializes a HashMap: prefer a key used in the score, then a stable physical key.
+    const entries = Object.entries(keymap).sort(([, a], [, b]) =>
+      Number(a.hand === 'unused') - Number(b.hand === 'unused') || a.scancode - b.scancode,
+    );
+    for (const [code, entry] of entries) {
+      const label = practiceLabels.get(code);
+      if (label && !map.has(entry.midi)) {
+        map.set(entry.midi, label);
       }
     }
     return map;
@@ -64,20 +115,17 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
         background: 'var(--md-surface-low)',
         borderColor: 'var(--md-outline-variant)',
       }}
-      onPointerUp={() => {
-        pointerDownRef.current = false;
-      }}
-      onPointerLeave={() => {
-        pointerDownRef.current = false;
-      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onPointerLeave={release}
     >
-      <div className="relative h-40 min-w-[780px] select-none">
+      <div className="relative h-40 min-w-[780px] select-none touch-none">
         {/* White Keys */}
         <div className="flex h-full gap-[2px]">
           {whites.map((midi) => {
             const activeRole = activeMidis.get(midi);
-            const pcKey = keyLabelByMidi.get(midi);
-            const isC = midi % 12 === 0;
+            const pitch = midiLabel(midi);
+            const label = formatPracticeLabel(labelMode, keyLabelByMidi.get(midi), pitch, '\n');
 
             let bg = '#ffffff';
             let textColor = '#45464f';
@@ -92,20 +140,7 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
             return (
               <div
                 key={midi}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  pointerDownRef.current = true;
-                  onNoteOn(midi);
-                }}
-                onPointerEnter={() => {
-                  if (pointerDownRef.current) onNoteOn(midi);
-                }}
-                onPointerUp={() => onNoteOff(midi)}
-                  onPointerCancel={() => {
-                    pointerDownRef.current = false;
-                    onNoteOff(midi);
-                  }}
-                onPointerLeave={() => onNoteOff(midi)}
+                {...pointerEvents(midi)}
                 style={{
                   background: bg,
                   color: textColor,
@@ -114,15 +149,9 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
                   transition: activeRole ? 'none' : 'transform 70ms ease-out',
                 }}
                 className="flex-1 h-full rounded-b-xl border flex flex-col justify-end items-center pb-2 cursor-pointer shadow-xs"
+                data-pitch={pitch}
               >
-                {showKeyLabels && pcKey && (
-                  <span className="font-mono-key text-[10px] font-bold opacity-85 mb-0.5">
-                    {pcKey}
-                  </span>
-                )}
-                <span className={`text-[9px] ${isC ? 'font-bold' : 'opacity-55'}`}>
-                  {midiLabel(midi)}
-                </span>
+                <span className="font-mono-key text-[10px] font-semibold leading-tight whitespace-pre-line">{label}</span>
               </div>
             );
           })}
@@ -131,7 +160,8 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
         {/* Black Keys */}
         {blacks.map(({ midi, whiteIndex }) => {
           const activeRole = activeMidis.get(midi);
-          const pcKey = keyLabelByMidi.get(midi);
+          const pitch = midiLabel(midi);
+          const label = formatPracticeLabel(labelMode, keyLabelByMidi.get(midi), pitch);
           const leftPct = (whiteIndex + 0.68) * whiteWidthPct;
           const widthPct = whiteWidthPct * 0.64;
 
@@ -145,21 +175,7 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
           return (
             <div
               key={midi}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                pointerDownRef.current = true;
-                onNoteOn(midi);
-              }}
-              onPointerEnter={() => {
-                if (pointerDownRef.current) onNoteOn(midi);
-              }}
-              onPointerUp={() => onNoteOff(midi)}
-              onPointerCancel={() => {
-                pointerDownRef.current = false;
-                onNoteOff(midi);
-              }}
-              onPointerLeave={() => onNoteOff(midi)}
+              {...pointerEvents(midi)}
               style={{
                 left: `${leftPct}%`,
                 width: `${widthPct}%`,
@@ -168,13 +184,9 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
                 transition: activeRole ? 'none' : 'transform 70ms ease-out',
               }}
               className="absolute top-0 h-[62%] rounded-b-lg z-10 flex flex-col justify-end items-center pb-1.5 cursor-pointer shadow-md text-white"
-              title={midiLabel(midi)}
+              data-pitch={pitch}
             >
-              {showKeyLabels && pcKey && (
-                <span className="font-mono-key text-[9px] font-semibold opacity-90">
-                  {pcKey}
-                </span>
-              )}
+              <span className="font-mono-key text-[9px] font-semibold leading-none whitespace-nowrap [writing-mode:vertical-rl]">{label}</span>
             </div>
           );
         })}

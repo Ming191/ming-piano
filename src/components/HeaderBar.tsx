@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { pianoClient } from '../desktop/client';
 import {
   Copy,
   FileUp,
@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { M3SelectMenu } from './M3SelectMenu';
 import type { I18nStrings } from '../i18n';
-import type { MidiOutputInfo, SongCatalogItem } from '../types';
+import type { MidiOutputInfo, SongCatalogItem } from '../desktop/contracts';
 
 interface HeaderBarProps {
   audioBackend: string;
@@ -32,7 +32,7 @@ interface HeaderBarProps {
   onDeleteSong: (slug: string) => void;
   showGuide: boolean;
   onToggleGuide: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (trigger: HTMLElement) => void;
   dark: boolean;
   onToggleDark: () => void;
   t: I18nStrings;
@@ -60,49 +60,23 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    try {
-      const win = getCurrentWindow();
-      void win.isMaximized().then(setIsMaximized).catch(() => {});
-      void win
-        .onResized(() => {
-          void win.isMaximized().then(setIsMaximized).catch(() => {});
-        })
-        .then((fn) => {
-          unlisten = fn;
-        })
-        .catch(() => {});
-    } catch {
-      // Ignore outside Tauri
-    }
+    const win = pianoClient.window();
+    if (!win) return;
+    let active = true;
+    const refresh = () => void win.isMaximized().then(value => {
+      if (active) setIsMaximized(value);
+    }).catch(console.error);
+    refresh();
+    const pending = win.onResized(refresh).catch(console.error);
     return () => {
-      if (unlisten) unlisten();
+      active = false;
+      void pending.then(stop => { if (stop) stop(); });
     };
   }, []);
 
-  const handleMinimize = () => {
-    try {
-      void getCurrentWindow().minimize();
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleToggleMaximize = () => {
-    try {
-      void getCurrentWindow().toggleMaximize();
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleClose = () => {
-    try {
-      void getCurrentWindow().close();
-    } catch {
-      // ignore
-    }
-  };
+  const handleMinimize = () => void pianoClient.window()?.minimize().catch(console.error);
+  const handleToggleMaximize = () => void pianoClient.window()?.toggleMaximize().catch(console.error);
+  const handleClose = () => void pianoClient.window()?.close().catch(console.error);
 
   const selectedSongItem = catalog.find((c) => c.slug === selectedSlug);
   const canDeleteSelected = Boolean(selectedSongItem?.isCustom);
@@ -164,12 +138,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       <div className="flex flex-wrap items-center gap-2">
         <M3SelectMenu
           value={selectedMidiId}
+          placeholder={selectedMidiId ? t.disconnected : t.noOutput}
           options={audioOptions}
           onChange={onSelectMidiOutput}
         />
 
         <M3SelectMenu
           value={selectedSlug}
+          placeholder={t.chooseSong}
           options={catalog.map((c) => ({ value: c.slug, label: c.title }))}
           onChange={onSelectSlug}
         />
@@ -199,7 +175,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <PanelRight className="w-4 h-4" />
         </md-icon-button>
 
-        <md-filled-tonal-icon-button onClick={onOpenSettings} title={t.settings}>
+        <md-filled-tonal-icon-button onClick={(e) => onOpenSettings(e.currentTarget)} title={t.settings}>
           <Settings className="w-4 h-4" />
         </md-filled-tonal-icon-button>
 

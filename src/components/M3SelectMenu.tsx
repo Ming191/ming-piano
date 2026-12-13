@@ -11,6 +11,7 @@ interface M3SelectMenuProps {
   options: SelectOptionItem[];
   onChange: (value: string) => void;
   minWidth?: string;
+  placeholder?: string;
 }
 
 export const M3SelectMenu: React.FC<M3SelectMenuProps> = ({
@@ -18,12 +19,13 @@ export const M3SelectMenu: React.FC<M3SelectMenuProps> = ({
   options,
   onChange,
   minWidth,
+  placeholder,
 }) => {
   const uid = useId().replace(/:/g, '_');
   const anchorId = `m3_anchor_${uid}`;
   const menuRef = useRef<(HTMLElement & { open: boolean }) | null>(null);
 
-  const selectedLabel = options.find((o) => o.value === value)?.label ?? value;
+  const selectedLabel = options.find((o) => o.value === value)?.label ?? placeholder ?? value;
 
   return (
     <div className="relative inline-block">

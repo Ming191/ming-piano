@@ -59,6 +59,7 @@ function useSliderDraft(value: number, commit: (value: number) => Promise<void>)
 }
 
 interface PlayerBarProps {
+  canPlay: boolean;
   isPlaying: boolean;
   onTogglePlay: () => void;
   currentMs: number;
@@ -79,6 +80,7 @@ interface PlayerBarProps {
 export const PlayerBar: React.FC<PlayerBarProps> = ({
   isPlaying,
   onTogglePlay,
+  canPlay,
   currentMs,
   totalDurationMs,
   onSeek,
@@ -108,6 +110,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="shrink-0">
           <md-filled-button
+            disabled={!canPlay}
             onClick={(e: React.MouseEvent<HTMLElement>) => {
               e.currentTarget.blur();
               onTogglePlay();

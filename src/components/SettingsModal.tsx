@@ -1,20 +1,21 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import type { I18nStrings, Locale } from '../i18n';
-import type { LayoutMode, PlayMode } from '../types';
+import type { LabelMode, LayoutMode, PlayMode } from '../desktop/contracts';
 
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
   locale: Locale;
   onChangeLocale: (locale: Locale) => void;
+  hasSong: boolean;
   layout: LayoutMode;
   onChangeLayout: (layout: LayoutMode) => void;
   mode: PlayMode;
   onChangeMode: (mode: PlayMode) => void;
-  showNoteNames: boolean;
-  onToggleNoteNames: () => void;
+  labelMode: LabelMode;
+  onChangeLabelMode: (mode: LabelMode) => void;
   alwaysSustain: boolean;
   onToggleSustain: () => void;
   showWaterfall: boolean;
@@ -24,7 +25,7 @@ interface SettingsModalProps {
   showDebug: boolean;
   onToggleDebug: () => void;
   soundfontPath: string | null;
-  onLoadSoundfont: (chooseFile: boolean) => Promise<void>;
+  onLoadSoundfont: (chooseFile: boolean) => void;
   t: I18nStrings;
 }
 
@@ -33,12 +34,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   locale,
   onChangeLocale,
+  hasSong,
   layout,
   onChangeLayout,
   mode,
   onChangeMode,
-  showNoteNames,
-  onToggleNoteNames,
+  labelMode,
+  onChangeLabelMode,
   alwaysSustain,
   onToggleSustain,
   showWaterfall,
@@ -51,11 +53,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onLoadSoundfont,
   t,
 }) => {
-  const [sf2Error, setSf2Error] = React.useState<string | null>(null);
-  const loadSoundfont = (chooseFile: boolean) => {
-    setSf2Error(null);
-    void onLoadSoundfont(chooseFile).catch((error: unknown) => setSf2Error(String(error)));
-  };
+  const labelGroup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open) labelGroup.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -77,6 +79,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-[2px]"
         >
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.settingsTitle}
             initial={{ opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
@@ -118,11 +123,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <md-chip-set>
                   <md-filter-chip
                     label="TKL 87"
+                    disabled={!hasSong}
                     selected={layout === 'tkl' || undefined}
                     onClick={() => onChangeLayout('tkl')}
                   />
                   <md-filter-chip
                     label="Full 104"
+                    disabled={!hasSong}
                     selected={layout === 'full' || undefined}
                     onClick={() => onChangeLayout('full')}
                   />
@@ -134,11 +141,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <md-chip-set>
                   <md-filter-chip
                     label={t.twoHands}
+                    disabled={!hasSong}
                     selected={mode === 'full' || undefined}
                     onClick={() => onChangeMode('full')}
                   />
                   <md-filter-chip
                     label={t.accomp}
+                    disabled={!hasSong}
                     selected={mode === 'accomp' || undefined}
                     onClick={() => onChangeMode('accomp')}
                   />
@@ -147,10 +156,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="h-px" style={{ background: 'var(--md-outline-variant)', opacity: 0.5 }} />
 
-              <label className="flex items-center justify-between gap-4 cursor-pointer">
-                <span>{t.showNoteNames}</span>
-                <md-switch selected={showNoteNames || undefined} onClick={onToggleNoteNames} />
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{t.noteLabels}</span>
+                <div ref={labelGroup} role="group" aria-label={t.noteLabels} className="inline-flex rounded-full border border-(--md-outline-variant)">
+                  {([['keys', t.labelKeys], ['notes', t.labelNotes], ['both', t.labelBoth]] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={labelMode === value}
+                      onClick={() => onChangeLabelMode(value)}
+                      className="relative cursor-pointer px-3 py-2 text-xs font-semibold whitespace-nowrap not-first:border-l border-(--md-outline-variant) first:rounded-l-full last:rounded-r-full hover:bg-(--md-surface-container) aria-pressed:bg-(--md-primary-container) aria-pressed:text-(--md-on-primary-container) focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-(--md-primary)"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <label className="flex items-center justify-between gap-4 cursor-pointer">
                 <span>{t.alwaysSustain}</span>
@@ -180,7 +201,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {soundfontPath && (
                     <button
                       type="button"
-                      onClick={() => loadSoundfont(false)}
+                      onClick={() => void onLoadSoundfont(false)}
                       className="text-xs font-semibold opacity-75 hover:opacity-100 cursor-pointer"
                     >
                       {t.useBuiltin}
@@ -188,10 +209,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {soundfontPath && <span className="min-w-0 flex-1 truncate text-xs" title={soundfontPath}>{soundfontPath.split(/[\\/]/).pop()}</span>}
+                  {soundfontPath && <span className="min-w-0 flex-1 truncate text-xs">{soundfontPath.split(/[\\/]/).pop()}</span>}
                   <button
                     type="button"
-                    onClick={() => loadSoundfont(true)}
+                    onClick={() => void onLoadSoundfont(true)}
                     className="px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer shrink-0"
                     style={{
                       background: 'var(--md-surface)',
@@ -201,7 +222,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {t.chooseSoundfont}
                   </button>
                 </div>
-                {sf2Error && <span className="text-[11px] text-red-500">{sf2Error}</span>}
               </div>
             </div>
 

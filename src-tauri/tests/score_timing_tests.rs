@@ -1,4 +1,4 @@
-use ming_piano_lib::{db::open_db_at, importer::import_score_file_to_db, types::SongData};
+use ming_piano_lib::{adapters::importer::prepare_score, types::SongData};
 
 fn import_fixture(name: &str, data: &[u8]) -> SongData {
     import_variants(name, data).remove(0)
@@ -8,10 +8,20 @@ fn import_variants(name: &str, data: &[u8]) -> Vec<SongData> {
     let path =
         std::env::temp_dir().join(format!("ming-piano-timing-{}-{name}", std::process::id()));
     std::fs::write(&path, data).unwrap();
-    let mut db = open_db_at(std::path::Path::new(":memory:")).unwrap();
-    let result = import_score_file_to_db(&path, &mut db, &[]);
+    let result = prepare_score(&path, &[]);
     std::fs::remove_file(path).unwrap();
     result.unwrap().1
+}
+
+#[test]
+fn imports_musescore_musicxml_with_public_doctype() {
+    let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+    <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+    <part id="P1"><measure number="1"><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note></measure></part>
+</score-partwise>"#;
+    assert_eq!(import_fixture("musescore.musicxml", xml).notes.len(), 1);
 }
 
 #[test]
@@ -129,4 +139,16 @@ fn musicxml_tie_across_measures_sustains_without_retriggering() {
             (4, 3500.0, 4000.0, false),
         ]
     );
+}
+
+#[test]
+fn grace_does_not_delay_first_beat() {
+    let xml = br#"<score-partwise><part id="P1"><measure number="1">
+        <note><grace slash="yes"/><pitch><step>B</step><octave>3</octave></pitch></note>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+    </measure></part></score-partwise>"#;
+    let song = import_fixture("grace.musicxml", xml);
+    assert_eq!(song.notes.len(), 1);
+    assert_eq!(song.notes[0].t_on, 2000.0);
+    assert_eq!(song.notes[0].t_off, 2500.0);
 }
