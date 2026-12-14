@@ -77,7 +77,6 @@ export const PcKeyboard: React.FC<PcKeyboardProps> = React.memo(
             borderColor: border,
             opacity,
             transform: isActive ? 'translate3d(0, 2px, 0) scale(0.96)' : 'translate3d(0, 0, 0)',
-            transition: isActive ? 'none' : 'transform 70ms ease-out',
             ...extraStyle,
           }}
           className={`h-11 rounded-xl border px-1 py-1 flex items-center justify-center cursor-pointer disabled:cursor-default shadow-xs ${extraClass}`}

@@ -154,3 +154,11 @@ md-slider {
   background: var(--md-outline-variant);
   border-radius: 9999px;
 }
+
+/* Transition only on release, so pressing again cuts through a fading key. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-key-active="false"] {
+    transition: background-color 150ms ease-out, color 150ms ease-out,
+      border-color 150ms ease-out, transform 70ms ease-out;
+  }
+}

@@ -11,6 +11,14 @@ test('browser playback, pointer, viewport and label integration', async ({ page 
   expect(await result.textContent()).toBe('PASS');
 });
 
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test('keyboard and piano release color: ' + reducedMotion, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.goto('/tests/playback.html?key-fade');
+    await expect(page.locator('#result')).toHaveText('PASS');
+  });
+}
+
 async function openDesktop(page: import('@playwright/test').Page, query = '') {
   await page.route(/^http:\/\/127\.0\.0\.1:\d+\/(?:\?.*)?$/, async route => {
     const response = await route.fetch();

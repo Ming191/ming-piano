@@ -146,10 +146,10 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
                   color: textColor,
                   borderColor: 'var(--md-outline-variant)',
                   transform: activeRole ? 'translate3d(0, 2px, 0)' : 'translate3d(0, 0, 0)',
-                  transition: activeRole ? 'none' : 'transform 70ms ease-out',
                 }}
                 className="flex-1 h-full rounded-b-xl border flex flex-col justify-end items-center pb-2 cursor-pointer shadow-xs"
                 data-pitch={pitch}
+                data-key-active={!!activeRole}
               >
                 <span className="font-mono-key text-[10px] font-semibold leading-tight whitespace-pre-line">{label}</span>
               </div>
@@ -181,10 +181,10 @@ export const PianoKeys: React.FC<PianoKeysProps> = React.memo(({
                 width: `${widthPct}%`,
                 background: bg,
                 transform: activeRole ? 'translate3d(0, 2px, 0)' : 'translate3d(0, 0, 0)',
-                transition: activeRole ? 'none' : 'transform 70ms ease-out',
               }}
               className="absolute top-0 h-[62%] rounded-b-lg z-10 flex flex-col justify-end items-center pb-1.5 cursor-pointer shadow-md text-white"
               data-pitch={pitch}
+              data-key-active={!!activeRole}
             >
               <span className="font-mono-key text-[9px] font-semibold leading-none whitespace-nowrap [writing-mode:vertical-rl]">{label}</span>
             </div>
