@@ -18,7 +18,10 @@ async function openDesktop(page: import('@playwright/test').Page, query = '') {
     await route.fulfill({ response, body });
   });
   await page.route('https://**', route => route.abort());
-  await page.goto('/' + query);
+  // Vite can reload during cold dependency discovery. Synchronize with
+  // the rendered desktop instead of the initial document's load event.
+  await page.goto('/' + query, { waitUntil: 'commit' });
+  await expect(page.locator('header')).toBeVisible();
 }
 
 test('real desktop entry preserves acknowledged MIDI and disables empty transport', async ({ page }) => {
