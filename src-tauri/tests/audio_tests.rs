@@ -1,4 +1,4 @@
-use ming_piano_lib::audio::builtin_synth::BuiltinPianoSynth;
+use ming_piano_lib::adapters::audio::builtin_synth::BuiltinPianoSynth;
 
 #[test]
 fn builtin_synth_renders_audio_and_respects_sustain() {

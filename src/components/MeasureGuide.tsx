@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Play } from 'lucide-react';
-import type { ScoreNote, SongData } from '../types';
-import { formatKeyLabel } from '../utils/keyFormat';
+import type { LabelMode, ScoreNote, SongData } from '../desktop/contracts';
+import { formatScoreNote } from '../utils/keyFormat';
 
 interface MeasureCol {
   tOn: number;
@@ -17,7 +17,7 @@ interface MeasureRowProps {
   lyricValue: string;
   isCurrent: boolean;
   isPlaying: boolean;
-  showNoteNames: boolean;
+  labelMode: LabelMode;
   showLyrics: boolean;
   measurePrefix: string;
   listRef: React.RefObject<HTMLDivElement | null>;
@@ -33,7 +33,7 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
     lyricValue,
     isCurrent,
     isPlaying,
-    showNoteNames,
+    labelMode,
     showLyrics,
     measurePrefix,
     listRef,
@@ -124,10 +124,7 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
                         color: 'var(--md-on-primary-container)',
                       }}
                     >
-                      {formatKeyLabel(n.keyLabel)}
-                      {showNoteNames && (
-                        <span className="text-[9px] opacity-70 ml-1 font-sans">{n.noteName}</span>
-                      )}
+                      {formatScoreNote(labelMode, n)}
                     </span>
                   ))}
                 </div>
@@ -141,10 +138,7 @@ const MeasureRow: React.FC<MeasureRowProps> = React.memo(
                         color: 'var(--md-on-tertiary-container)',
                       }}
                     >
-                      {formatKeyLabel(n.keyLabel)}
-                      {showNoteNames && (
-                        <span className="text-[9px] opacity-70 ml-1 font-sans">{n.noteName}</span>
-                      )}
+                      {formatScoreNote(labelMode, n)}
                     </span>
                   ))}
                 </div>
@@ -161,7 +155,7 @@ interface MeasureGuideProps {
   song: SongData;
   currentMeasure: number;
   isPlaying: boolean;
-  showNoteNames: boolean;
+  labelMode: LabelMode;
   showLyrics: boolean;
   measurePrefix: string;
   onJumpToMs: (ms: number) => void;
@@ -172,7 +166,7 @@ export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
     song,
     currentMeasure,
     isPlaying,
-    showNoteNames,
+    labelMode,
     showLyrics,
     measurePrefix,
     onJumpToMs,
@@ -223,7 +217,7 @@ export const MeasureGuide: React.FC<MeasureGuideProps> = React.memo(
             lyricValue={song.measureLyrics[String(mNum)] ?? ''}
             isCurrent={mNum === currentMeasure}
             isPlaying={isPlaying}
-            showNoteNames={showNoteNames}
+            labelMode={labelMode}
             showLyrics={showLyrics}
             measurePrefix={measurePrefix}
             listRef={listRef}

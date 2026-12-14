@@ -1,4 +1,4 @@
-export type LogLevel = 'info' | 'input' | 'audio' | 'warn';
+export type LogLevel = 'info' | 'input' | 'audio' | 'warn' | 'error';
 
 export interface DebugLogEntry {
   id: number;

@@ -8,19 +8,22 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { useKeyboardInput } from '/src/hooks/useKeyboardInput.ts';
-import { engineClient } from '/src/bridge/engineClient.ts';
+import { useKeyboardInput } from '/src/features/keyboard/useKeyboardInput.ts';
+import { pianoClient } from '/src/desktop/client.ts';
+import { PcKeyboard } from '/src/components/PcKeyboard.tsx';
 import { PianoKeys } from '/src/components/PianoKeys.tsx';
 import { PianoWaterfall } from '/src/components/PianoWaterfall.tsx';
 import { PlayerBar } from '/src/components/PlayerBar.tsx';
 import { MeasureGuide } from '/src/components/MeasureGuide.tsx';
+import { App } from '/src/app/App.tsx';
 import '/src/index.css';
 import { getStrings } from '/src/i18n/index.ts';
 import '/src/m3.ts';
+async function run() {
 const failures = [], calls = [];
 const check = (condition, name) => { if (!condition) failures.push(name); };
-engineClient.pcKeyDown = code => calls.push(['down', code]);
-engineClient.pcKeyUp = code => calls.push(['up', code]);
+pianoClient.pcKeyDown = async code => calls.push(['down', code]);
+pianoClient.pcKeyUp = async code => calls.push(['up', code]);
 const frames = new Map(); let nextFrame = 0;
 const {requestAnimationFrame: raf, cancelAnimationFrame: cancelRaf} = window;
 window.requestAnimationFrame = cb => { frames.set(++nextFrame, cb); return nextFrame; };
@@ -28,7 +31,7 @@ window.cancelAnimationFrame = id => frames.delete(id);
 const root = createRoot(document.getElementById('root'));
 const testKeymap = { Tab: {}, ArrowLeft: {} };
 function Keyboard({ keymap }) {
-  useKeyboardInput(keymap);
+  useKeyboardInput(keymap, false, error => failures.push(error));
   return null;
 }
 const key = (type, code, options = {}) => !window.dispatchEvent(new KeyboardEvent(type, { code, cancelable: true, ...options }));
@@ -43,8 +46,8 @@ key('keydown', 'ArrowLeft', { repeat: true });
 window.dispatchEvent(new Event('blur'));
 check(JSON.stringify(calls) === JSON.stringify([['down','Tab'],['up','Tab'],['down','ArrowLeft'],['up','ArrowLeft']]), 'browser fallback plays once and releases on blur');
 const notes = [];
-flushSync(() => root.render(React.createElement(PianoKeys, {startMidi:60,endMidi:62,activeMidis:new Map(),keymap:{PrintScreen:{midi:60,keyLabel:'Play'},ScrollLock:{midi:61,keyLabel:'Rec'}},showKeyLabels:true,onNoteOn:m => notes.push(['on',m]),onNoteOff:m => notes.push(['off',m])})));
-const black = document.querySelector('[title="C#4"]');
+flushSync(() => root.render(React.createElement(PianoKeys, {startMidi:60,endMidi:62,activeMidis:new Map(),keymap:{PrintScreen:{midi:60},ScrollLock:{midi:61}},labelMode:'both',onNoteOn:m => notes.push(['on',m]),onNoteOff:m => notes.push(['off',m])})));
+const black = document.querySelector('[data-pitch="C#4"]');
 black.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
 black.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
 const white = [...document.querySelectorAll('#root span')].find(e => e.textContent === 'D4').parentElement;
@@ -55,6 +58,52 @@ for (const type of ['pointerdown', 'pointercancel']) black.dispatchEvent(new Poi
 white.dispatchEvent(new PointerEvent('pointerover', {bubbles:true}));
 check(JSON.stringify(notes) === JSON.stringify([['on',61],['off',61]]), 'cancelled piano touch releases note and ends drag');
 check(document.getElementById('root').textContent.includes('PrtSc') && black.textContent.includes('ScrLk'), 'piano shows physical key labels');
+// The bundled TKL score maps G5 to both 5 (unused) and PrtSc (played).
+const duplicatePitch = {
+  Digit5: {midi:79, scancode:6, hand:'unused'},
+  PrintScreen: {midi:79, scancode:183, hand:'rh'},
+};
+for (const keymap of [duplicatePitch, Object.fromEntries(Object.entries(duplicatePitch).reverse())]) {
+  flushSync(() => root.render(React.createElement(PianoKeys, {activeMidis:new Map(), keymap, labelMode:'keys'})));
+  check(document.querySelector('[data-pitch="G5"]').textContent === 'PrtSc', 'piano prefers the key used by the score regardless of keymap order');
+}
+const labelCases = [
+  ['PrintScreen', 'PrtSc', 'PrtSc', 'C4'], ['ScrollLock', 'ScrLk', 'ScrLk', 'C#4'],
+  ['Pause', 'Pause', 'Pause', 'D4'], ['Numpad7', '7', 'Num7', 'D#4'],
+  ['NumpadDivide', '/', 'Num/', 'E4'], ['Backslash', '\\', '\\', 'F4'],
+  ['ControlRight', 'Ctrl', 'RCtrl', 'F#4'], ['ArrowUp', 'Up', 'Up', 'G4'],
+  ['Quote', "'", "'", 'G#4'], ['Comma', ',', ',', 'A4'],
+];
+const symbolMap = Object.fromEntries(labelCases.map(([code,,,noteName], i) =>
+  [code, {midi: 60 + i, noteName, hand: 'rh'}]));
+flushSync(() => root.render(React.createElement(PcKeyboard, {
+  layout: 'full', keymap: symbolMap, activeCodes: new Set(), sustain: false, labelMode: 'keys',
+})));
+for (const [code, keycap] of labelCases) {
+  check(document.querySelector(`[data-key-code="${code}"]`)?.textContent === keycap, `PC keycap ${code}`);
+}
+flushSync(() => root.render(React.createElement(PianoKeys, {
+  activeMidis: new Map(), keymap: symbolMap, labelMode: 'keys',
+})));
+for (const [code,,cue,pitch] of labelCases) {
+  check(document.querySelector(`[data-pitch="${pitch}"]`)?.textContent === cue, `piano cue ${code}`);
+}
+const bars = [];
+const originalRect = CanvasRenderingContext2D.prototype.roundRect;
+CanvasRenderingContext2D.prototype.roundRect = function(...args) {
+  bars.push(args[0]);
+  return originalRect.apply(this, args);
+};
+function pausedBar(midi, transpose) {
+  bars.length = 0;
+  flushSync(() => root.render(React.createElement(PianoWaterfall, {
+    notes:[{ midi, tOn:1000, tOff:1200, hand:1 }], transpose, isPlaying:false, pausedPosition:0, getPlaybackMs:()=>0,
+  })));
+  return bars.length;
+}
+check(pausedBar(36, 0) === 1 && pausedBar(45, -12) === 0, 'A2 -12 does not draw a false C2');
+check(pausedBar(96, 0) === 1 && pausedBar(90, 12) === 0, 'above viewport does not draw a false C7');
+CanvasRenderingContext2D.prototype.roundRect = originalRect;
 let position = 0; const getPlaybackMs = () => position;
 const score = [{midi:60,tOn:1000,tOff:1200,hand:0}];
 const render = (playing, pausedPosition) => flushSync(() => root.render(React.createElement(PianoWaterfall, {notes:score,transpose:0,isPlaying:playing,getPlaybackMs,pausedPosition,startMidi:60,endMidi:62})));
@@ -79,7 +128,7 @@ check(frames.size === 1, 'playing snapshot does not restart RAF');
 const seeks = [], volumes = [];
 let finishVolume;
 const renderBar = (currentMs, volume = 1) => flushSync(() => root.render(React.createElement(PlayerBar, {
-  isPlaying: true, currentMs, totalDurationMs: 10000,
+  canPlay: true, isPlaying: true, currentMs, totalDurationMs: 10000,
   onSeek: ms => { seeks.push(ms); return new Promise(resolve => { finishSeek = resolve; }); },
   onChangeVolume: v => { volumes.push(v); return new Promise(resolve => { finishVolume = resolve; }); },
   speed: 1, transpose: 0, volume, currentMeasure: 1, currentChords: [], upcomingCue: [], t: getStrings('en'),
@@ -161,17 +210,17 @@ renderBar(7500, 0.59);
 await volumeSlider.updateComplete;
 check(volumeThumb.valueAsNumber === 59, 'volume stays at committed value');
 const guideSong = {
-  notes: [1, 2].map(measure => ({measure, tOn: measure * 500, hand: measure - 1, keyLabel: measure === 1 ? 'Play' : 'Rec'})),
+  notes: [1, 2].map(measure => ({measure, tOn: measure * 500, hand: measure - 1, webCode: measure === 1 ? 'PrintScreen' : 'ScrollLock'})),
   measureChords: {}, measureLyrics: {1: 'Một dòng lời hát', 2: 'Một dòng lời hát'},
 };
 const renderGuide = currentMeasure => flushSync(() => root.render(
   React.createElement('aside', {style: {width: 352, height: 400, display: 'flex', flexDirection: 'column'}},
-    React.createElement(MeasureGuide, {song: guideSong, currentMeasure, isPlaying: true, showLyrics: true, onJumpToMs() {}}))));
+    React.createElement(MeasureGuide, {song: guideSong, currentMeasure, isPlaying: true, showLyrics: true, labelMode: 'keys', onJumpToMs() {}}))));
 renderGuide(1);
 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 const [firstMeasure, secondMeasure] = document.querySelector('#root aside').firstElementChild.children;
 check(firstMeasure.textContent.includes('PrtSc') && secondMeasure.textContent.includes('ScrLk'),
-  'guide shows physical key labels for EveryonePiano aliases');
+  'guide shows physical key labels by webCode');
 const measureTop = secondMeasure.getBoundingClientRect().top;
 renderGuide(2);
 const shift = secondMeasure.getBoundingClientRect().top - measureTop;
@@ -180,7 +229,7 @@ check(shift === 0, `measure highlight shifts the next row by ${shift}px`);
 const longScore = await (await fetch('/data/test_tkl_full.json')).json();
 const renderScrollingGuide = currentMeasure => flushSync(() => root.render(
   React.createElement('aside', {style: {width: 352, height: 540, display: 'flex', flexDirection: 'column'}},
-    React.createElement(MeasureGuide, {song: longScore, currentMeasure, isPlaying: true, showLyrics: true, showNoteNames: true}))));
+    React.createElement(MeasureGuide, {song: longScore, currentMeasure, isPlaying: true, showLyrics: true, labelMode: 'both'}))));
 renderScrollingGuide(1);
 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 const guideList = document.querySelector('#root aside').firstElementChild;
@@ -193,6 +242,78 @@ const barEight = guideList.querySelector('[title="Phát từ ô nhịp 8"]').clo
 const listBounds = guideList.getBoundingClientRect();
 check(guideList.scrollTop > scrollAtSeven && barEight.top >= listBounds.top && barEight.bottom <= listBounds.bottom,
   `guide jumps away during forward playback: scroll ${scrollAtSeven} to ${guideList.scrollTop}`);
+const labelSettings = {
+  dark: false, locale: 'en', selectedSlug: 'labels', layout: 'tkl', mode: 'full', labelMode: 'keys',
+  alwaysSustain: false, showWaterfall: false, showLyrics: false, showGuide: true,
+  volume: 0.85, speed: 1, transpose: 0, selectedMidiId: 'native', soundfontPath: null,
+};
+const labelKeymap = {
+  KeyA: {midi: 60, noteName: 'C4', hand: 'rh'},
+  PageDown: {midi: 61, noteName: 'C#4', hand: 'rh'},
+  Space: {midi: 62, noteName: 'D4', hand: 'unused'},
+  Tab: {midi: 63, noteName: 'D#4', hand: 'unused'},
+};
+pianoClient.getBootstrap = async () => ({
+  settings: labelSettings, catalog: [], midiOutputs: [], snapshot: {seq: 0, selectedMidiId:'native', audioBackend:'builtin', soundfontName:null, soundfontPath:null, currentMeasure:1, currentMs:0, totalDurationMs:1000, userCodes:[], autoCodes:[], userMidis:[], autoMidis:[], isPlaying:false, sustain:false},
+  song: {...guideSong, keymap: labelKeymap, notes: [
+    {tOn: 0, measure: 1, hand: 0, webCode: 'PrintScreen', noteName: 'C4'},
+    {tOn: 1, measure: 1, hand: 1, webCode: '', noteName: 'G4'},
+    {tOn: 2, measure: 1, hand: 1, webCode: '', noteName: 'F4'},
+    {tOn: 3, measure: 1, hand: 0, webCode: 'Space', noteName: 'D4'},
+    {tOn: 4, measure: 1, hand: 1, webCode: 'Pause', noteName: 'B4'},
+    {tOn: 5, measure: 1, hand: 1, webCode: 'Numpad7', noteName: 'E4'},
+  ]},
+});
+pianoClient.onState = pianoClient.onLog = async () => () => {};
+const savedModes = [], suspended = [];
+pianoClient.setKeyboardSuspended = async value => { suspended.push(value); };
+pianoClient.updateSettings = async ({labelMode}) => {
+  savedModes.push(labelMode);
+  return {...labelSettings, labelMode};
+};
+const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+flushSync(() => root.render(React.createElement(App)));
+await paint();
+document.querySelector('header [title="Settings"]').click();
+await paint();
+const labelGroup = document.querySelector('[aria-label="Note labels"]');
+check(!!labelGroup, 'settings exposes a shared note label selector');
+if (labelGroup) {
+  const opener = document.querySelector('header [title="Settings"]');
+  check(labelGroup.querySelector('[aria-pressed="true"]') === document.activeElement, 'settings focuses the selected label button');
+  check(document.querySelector('header').closest('[inert]') !== null, 'settings makes background controls unfocusable');
+  for (const code of ['Tab', 'Space']) {
+    check(!key('keydown', code), `${code} keeps keyboard defaults while settings are open`);
+    key('keyup', code);
+  }
+  const keyText = code => document.querySelector(`[data-key-code="${code}"]`).textContent.replaceAll('\n', '');
+  const pianoText = note => document.querySelector(`[data-pitch="${note}"]`)?.textContent.replace(/\s/g, '');
+  const cases = [
+    ['Keys', 'A', 'PgDn', 'PrtSc', 'keys'], ['Notes', 'C4', 'C#4', 'C4', 'notes'], ['Both', 'AC4', 'PgDnC#4', 'PrtSc C4', 'both'],
+  ];
+  for (const [option, pc, black, guide, mode] of cases) {
+    const tail = { keys: 'PauseNum7', notes: 'B4E4', both: 'Pause B4Num7 E4' }[mode];
+    const button = [...labelGroup.querySelectorAll('button')].find(b => b.textContent === option);
+    flushSync(() => button.click());
+    await paint();
+    const pressed = [...labelGroup.querySelectorAll('[aria-pressed="true"]')];
+    check(pressed.length === 1 && pressed[0] === button, `${option} alone is selected`);
+    check(savedModes.at(-1) === mode, `${option} is sent to settings storage`);
+    check(keyText('KeyA') === pc, `${option} updates PC keyboard`);
+    check(keyText('Escape') === 'Esc' && keyText('Space') === 'Space', 'unmapped and sustain keys keep their names');
+    check(pianoText('C4') === pc && pianoText('C#4') === black && pianoText('D4') === 'D4', `${option} updates mapped piano keys with pitch fallback`);
+    const blackKey = document.querySelector('[data-pitch="C#4"]');
+    check(blackKey.firstElementChild.getBoundingClientRect().width <= blackKey.getBoundingClientRect().width, `${option} fits the label inside a black key`);
+    check(document.querySelector('aside').textContent.replace(/\s/g, '').includes(`Bar1${guide.replace(' ', '')}D4G4F4${tail.replaceAll(' ', '')}`), `${option} updates both hands in the guide without duplicate or missing labels`);
+    check(document.querySelector('footer').textContent.includes(`Next:${guide}G4F4D4${tail}`), `${option} updates upcoming cues without treating sustain as a note key`);
+  }
+  key('keydown', 'Escape', {key: 'Escape'});
+  await paint();
+  check(document.activeElement === opener, 'closing settings restores focus to the opener');
+  check(suspended.join(',') === 'true,false', 'settings suspends and resumes desktop keyboard input');
+}
 root.unmount();
 document.getElementById('result').textContent = failures.length ? 'FAIL: ' + failures.join('; ') : 'PASS';
+}
+run().catch(error => { document.getElementById('result').textContent = 'FAIL: ' + (error.stack ?? error); });
 </script>

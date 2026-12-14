@@ -47,7 +47,6 @@ pub struct SongCatalogItem {
 #[serde(rename_all = "camelCase")]
 pub struct KeymapEntry {
     pub scancode: u32,
-    pub key_label: String,
     pub midi: u8,
     pub note_name: String,
     pub hand: HandRole,
@@ -66,7 +65,6 @@ pub struct ScoreNote {
     pub vel: u8,
     pub scancode: u32,
     pub web_code: String,
-    pub key_label: String,
     pub measure: u32,
     pub lyric: String,
 }
@@ -86,6 +84,14 @@ pub struct SongData {
     pub notes: Vec<ScoreNote>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LabelMode {
+    Keys,
+    Notes,
+    Both,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -95,7 +101,7 @@ pub struct AppSettings {
     pub selected_slug: String,
     pub layout: LayoutMode,
     pub mode: PlayMode,
-    pub show_note_names: bool,
+    pub label_mode: LabelMode,
     pub always_sustain: bool,
     pub show_waterfall: bool,
     pub show_lyrics: bool,
@@ -119,7 +125,7 @@ impl Default for AppSettings {
             selected_slug: "camonnguoidathuccungtoi".to_string(),
             layout: LayoutMode::Tkl,
             mode: PlayMode::Full,
-            show_note_names: false,
+            label_mode: LabelMode::Keys,
             always_sustain: false,
             show_waterfall: true,
             show_lyrics: true,
@@ -138,10 +144,7 @@ impl Default for AppSettings {
 pub struct SettingsPatch {
     pub dark: Option<bool>,
     pub locale: Option<String>,
-    pub selected_slug: Option<String>,
-    pub layout: Option<LayoutMode>,
-    pub mode: Option<PlayMode>,
-    pub show_note_names: Option<bool>,
+    pub label_mode: Option<LabelMode>,
     pub always_sustain: Option<bool>,
     pub show_waterfall: Option<bool>,
     pub show_lyrics: Option<bool>,
@@ -149,8 +152,6 @@ pub struct SettingsPatch {
     pub volume: Option<f32>,
     pub speed: Option<f64>,
     pub transpose: Option<i32>,
-    pub selected_midi_id: Option<String>,
-    pub soundfont_path: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -179,6 +180,8 @@ pub struct KeyUiTrace {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineSnapshot {
+    pub selected_midi_id: String,
+    pub soundfont_path: Option<String>,
     pub seq: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_trace: Option<KeyUiTrace>,
@@ -199,14 +202,17 @@ pub struct EngineSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportSongResponse {
+    pub seq: u64,
+    pub selected: bool,
     pub catalog: Vec<SongCatalogItem>,
-    pub song: SongData,
-    pub slug: String,
+    pub song: Option<SongData>,
+    pub slug: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SongSelectionPayload {
+    pub seq: u64,
     pub song: SongData,
 }
 
@@ -221,6 +227,7 @@ pub struct LogEventPayload {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BootstrapPayload {
+    pub audio_error: bool,
     pub settings: AppSettings,
     pub catalog: Vec<SongCatalogItem>,
     pub song: Option<SongData>,

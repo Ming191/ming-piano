@@ -1,31 +1,44 @@
 # Ming Piano
 
-Cross-platform Material 3 Piano & Practice Studio built with **React + TypeScript + `@material/web` + Tauri v2 (Rust)**.
+A desktop piano and practice studio built with React, Material Web, Tauri 2 and Rust. Scores are imported from MIDI, MusicXML or EOP, stored in SQLite, and played by the Rust transport. The 61-key view covers C2–C7. Choose key names, note names or both in Settings.
 
-## Features
-- **Material 3 UI** with Light/Dark theme, `@material/web` components, and persistent settings (`localStorage`).
-- **60fps Canvas Waterfall** with translucent glass note bars and progressive illumination synced to a 61-key interactive piano (`C2–C7`).
-- **ANSI TKL 87 & Full 104 Keyboard Views** with Left/Right-hand color coding and 0ms Win32 `WH_KEYBOARD_LL` support for `PrtSc / ScrLk / Pause` on Windows.
-- **Audio & MIDI Out**:
-  - Built-in **Steinway Grand Piano** (`smplr` WebAudio) with always-on Sustain + per-measure re-pedal.
-  - Cross-platform native **MIDI Out** (`midir` in Rust) for routing to `loopMIDI` / `PianissimoHost` (Windows) or `ALSA` / `JACK` (Linux).
-- **Lead-Sheet Measure & Lyrics Panel** with chord badges, editable per-measure lyrics, and click-to-jump playback.
+## Develop
 
-## Development
+Install the Tauri system prerequisites and Node 22. On Debian/Ubuntu the native build needs WebKitGTK, appindicator, librsvg, patchelf and ALSA development packages. From the repository root:
 
-```bash
-npm install
+```sh
+npm ci
 npm run tauri dev
 ```
 
-## Build Desktop Binary (Windows & Linux)
+Windows uses Raw Input. Other desktop platforms pass keyboard events through the desktop client. The virtual piano plays the pitch clicked, independent of transpose. Physical keys and score playback transpose; the waterfall omits notes outside the visible range. A missing device is not silently replaced. Select Native to use the built-in synthesizer or choose an SF2 in Settings; external MIDI and Pianissimo are separate outputs.
 
-```bash
-npm run tauri build
+## Verify
+
+```sh
+npm run build
+npm run lint -- --deny-warnings
+npm run test:types
+npm test
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-On **Linux (Debian/Ubuntu)**, install Tauri + ALSA system dependencies first:
-```bash
-sudo apt-get update
-sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
+The browser tests use Chrome. For Playwright-managed Chromium, install it with `npx playwright install chromium` and set `PLAYWRIGHT_BUNDLED_CHROMIUM=1`. With an active Windows debug app, isolate test artifacts by adding `--target x86_64-pc-windows-gnu` (or the installed host triple) to Cargo test and clippy. Do not close a running user's app to free a binary.
+
+For a Windows release smoke test, set `MING_PIANO_PROFILE` in the test process to a **fresh absolute directory** outside the normal data directory. This selects a separate SQLite database and skips legacy JSON migration. Invalid paths fail startup. Set `WEBVIEW2_USER_DATA_FOLDER` to a separate fresh absolute directory as well to isolate WebView storage. Neither variable needs a system-wide change.
+
+Offline timing probes (synthetic scores and an original tiny SoundFont, no hardware):
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -- --ignored --nocapture
 ```
+
+See [engine boundaries and invariants](docs/adr/0001-engine-boundaries.md).
+
+## Release
+
+Use the Build Desktop workflow for Windows: it builds the x86 bridge from the same checkout, copies it to the Tauri resources folder and archives commit, target and SHA-256 metadata. A checked-in bridge binary alone is not evidence of a current build. For a manual release, use a clean checkout, a Windows x86 linker and the same source-build and hash steps as CI before `npm run tauri build`. Linux packages include the score catalog but not the Windows bridge.
+
+Before shipping, install on an isolated Windows profile, launch, import and play a score, exercise physical PrtSc and sustain, unplug/reselect a MIDI port, check SF2 and Pianissimo, then exit and reopen. Confirm the bridge process exits and the installed binary matches its recorded hash. Hardware and installer checks are separate from green software tests.

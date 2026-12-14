@@ -8,11 +8,16 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "playwright test --config tests/playwright.config.ts",
+    "test:frontend": "npm test -- desktop.spec.ts",
+    "test:browser": "npm test -- playback.spec.ts",
+    "test:types": "tsc -p tests/tsconfig.json"
   },
   "dependencies": {
     "@material/web": "^2.5.0",
     "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "5.108.7",
     "@tauri-apps/api": "^2.13.0",
     "framer-motion": "^15.0.2",
     "lucide-react": "^1.89.0",
@@ -21,6 +26,7 @@
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
