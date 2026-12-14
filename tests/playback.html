@@ -29,6 +29,37 @@ const {requestAnimationFrame: raf, cancelAnimationFrame: cancelRaf} = window;
 window.requestAnimationFrame = cb => { frames.set(++nextFrame, cb); return nextFrame; };
 window.cancelAnimationFrame = id => frames.delete(id);
 const root = createRoot(document.getElementById('root'));
+if (location.search === '?key-fade') {
+  const draw = down => flushSync(() => root.render(React.createElement(React.Fragment, null,
+    React.createElement(PcKeyboard, {layout: 'tkl', labelMode: 'keys', keymap: {KeyA: {hand: 'rh'}},
+      activeCodes: new Set(down ? ['KeyA'] : [])}),
+    React.createElement(PianoKeys, {startMidi: 60, endMidi: 62, keymap: {}, labelMode: 'keys',
+      activeMidis: new Map(down ? [[60, 'user'], [61, 'lh']] : [])}),
+  )));
+  draw(false);
+  const keys = ['[data-key-code="KeyA"]', '[data-pitch="C4"]', '[data-pitch="C#4"]'].map(q => document.querySelector(q));
+  const colors = () => keys.map(k => getComputedStyle(k).backgroundColor);
+  const idle = colors();
+  draw(true);
+  const pressed = colors();
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  draw(false);
+  keys.forEach((k, i) => {
+    check(pressed[i] !== idle[i], 'press changes color immediately ' + i);
+    const fade = k.getAnimations().find(a => a.transitionProperty === 'background-color');
+    if (reduced) check(!k.getAnimations().length && colors()[i] === idle[i], 'instant reduced release ' + i);
+    else {
+      check(fade?.effect.getTiming().duration === 150, 'release duration ' + i);
+      if (fade) { fade.pause(); fade.currentTime = 75; }
+    }
+  });
+  if (!reduced) colors().forEach((c, i) => check(c !== idle[i] && c !== pressed[i], 'intermediate color ' + i));
+  draw(true);
+  colors().forEach((c, i) => check(c === pressed[i] && !keys[i].getAnimations().length, 'immediate re-press ' + i));
+  root.unmount();
+  document.getElementById('result').textContent = failures.length ? 'FAIL: ' + failures.join('; ') : 'PASS';
+  return;
+}
 const testKeymap = { Tab: {}, ArrowLeft: {} };
 function Keyboard({ keymap }) {
   useKeyboardInput(keymap, false, error => failures.push(error));
